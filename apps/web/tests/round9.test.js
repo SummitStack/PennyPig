@@ -167,6 +167,16 @@ describe('weekly review', () => {
     const q = reviewQueue({ transactions: txns, reviewedThrough: '2026-11-25', reviewedIds: ['new1'], today: '2026-11-30' })
     expect(q.map((t) => t.id)).toEqual(['oldU', 'new2', 'pay'])
   })
+  it('skips starting balances and rows left out of the budget', () => {
+    const extra = [
+      tx('sbMort', '2026-11-27', 56302.06, 'Starting balance', { excludeFromBudget: true }),
+      tx('sbChk', '2026-06-25', -6411.03, 'Starting balance'),
+      tx('sbCard', '2026-11-28', 15363.6, 'Starting balance', { merchant: 'Starting balance' }),
+      tx('left', '2026-11-29', 2078.5, 'AUTOMATIC PAYMENT', { excludeFromBudget: true }),
+    ]
+    const q = reviewQueue({ transactions: [...txns, ...extra], reviewedThrough: '2026-11-25', reviewedIds: ['new1'], today: '2026-11-30' })
+    expect(q.map((t) => t.id)).toEqual(['oldU', 'new2', 'pay'])
+  })
   it('recaps the week against the last', () => {
     const r = weekRecap({ transactions: txns, categories, today: '2026-11-30' })
     expect(r.total).toBe(80)
