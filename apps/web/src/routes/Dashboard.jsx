@@ -12,6 +12,10 @@ import { monthSpending, incomeForMonth } from '../lib/budgetMath'
 import { currentMonthKey, formatMonthLabel, money } from '../lib/money'
 import { accountNetContribution, currentNetWorth, netWorthByMonth } from '../lib/reportMath'
 import RecurringPanel from '../components/Transactions/RecurringPanel'
+import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
+import ThisWeekCard from '../components/Insights/ThisWeekCard'
+import GoalsCard from '../components/Insights/GoalsCard'
+import PaydayPlanPanel from '../components/Budget/PaydayPlan'
 
 function accountIcon(type) {
   if (type === 'credit') return 'credit_card'
@@ -362,6 +366,17 @@ export default function Dashboard() {
           </div>
         </button>
 
+        {!newUser && <PaydayPlanPanel onlyPending />}
+
+        {!newUser && (
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <SafeToSpendCard />
+            </div>
+            <ThisWeekCard />
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border-hairline bg-border-hairline lg:grid-cols-4">
           <Stat label={`Money in · ${monthLabel}`} value={money(moneyIn)} tone="good" />
           <Stat
@@ -433,6 +448,7 @@ export default function Dashboard() {
           </section>
 
           <div className="flex flex-col gap-5">
+            <GoalsCard />
             <RecurringPanel compact />
             {groupAvailable.length > 0 ? (
               <section className="card p-5 sm:p-6" data-testid="dashboard-held">
