@@ -18,6 +18,33 @@ export function getPlaidConfig() {
   return { clientId, secret, env, host }
 }
 
+/**
+ * Which Plaid environment an access token belongs to, from its prefix
+ * (access-sandbox-…, access-production-…), or null when it can't tell.
+ */
+export function plaidTokenEnv(accessToken: string | null | undefined): string | null {
+  const match = /^access-(sandbox|development|production)-/.exec(accessToken || '')
+  return match ? match[1] : null
+}
+
+/**
+ * A token made in another Plaid environment (a sandbox test bank once the app
+ * runs on production keys) can never sync. Throws a plain error for it instead
+ * of calling Plaid.
+ */
+export function assertTokenMatchesEnv(accessToken: string | null | undefined): void {
+  const tokenEnv = plaidTokenEnv(accessToken)
+  const env = process.env.PLAID_ENV || 'sandbox'
+  if (tokenEnv && tokenEnv !== env) {
+    throw new PlaidApiError(
+      'ENVIRONMENT_MISMATCH',
+      tokenEnv === 'sandbox'
+        ? "This was Plaid's test bank, so it can't sync. Remove it and connect your real bank."
+        : `This bank was linked in Plaid ${tokenEnv} and can't sync here.`
+    )
+  }
+}
+
 export async function plaidRequest(path: string, body: Record<string, unknown>) {
   const { clientId, secret, host } = getPlaidConfig()
 

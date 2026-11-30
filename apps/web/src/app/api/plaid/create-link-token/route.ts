@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { plaidRequest } from '../../../../lib/plaid'
+import { PlaidApiError, assertTokenMatchesEnv, plaidRequest } from '../../../../lib/plaid'
 import { getPlaidAccessToken } from '../../../../lib/plaidSync'
 import { requireAuthedClient } from '../../../../lib/supabaseServer'
 
@@ -28,6 +28,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'That account is not linked to a bank.' }, { status: 404 })
       }
       updateAccessToken = await getPlaidAccessToken(auth.supabase, account.plaid_item_id, auth.user.id)
+      try {
+        assertTokenMatchesEnv(updateAccessToken)
+      } catch (err) {
+        const message = err instanceof PlaidApiError ? err.message : 'This bank cannot be reconnected.'
+        return NextResponse.json({ error: message }, { status: 409 })
+      }
     }
 
     const { response, data } = await plaidRequest('/link/token/create', {

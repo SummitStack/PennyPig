@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { findCategoryRule, mapCategoryRuleRow } from './rules'
-import { assertPlaidOk, plaidRequest } from './plaid'
+import { assertPlaidOk, assertTokenMatchesEnv, plaidRequest } from './plaid'
 import { isParentCategory } from './categories'
 import { resolveToLeafCategoryId, suggestLeafCategoryId } from './categorySuggest'
 import { startingBalanceDate, startingBalanceEntry } from './startingBalance'
@@ -510,6 +510,7 @@ export async function syncPlaidItem(
   let syncError: unknown = null
   try {
     const accessToken = await getPlaidAccessToken(supabase, plaidItemId, userId)
+    assertTokenMatchesEnv(accessToken)
     result = await syncTransactionsForAccounts(supabase, userId, accessToken, accounts || [], {
       plaidItemId,
       stateClient,
