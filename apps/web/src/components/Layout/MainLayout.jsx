@@ -15,6 +15,12 @@ const NAV = [
   { to: '/reports', label: 'Reports', short: 'Reports', icon: 'insights' },
 ]
 
+// Desktop-only extras; on a phone they're reached from the dashboard cards.
+const MORE_NAV = [
+  { to: '/calendar', label: 'Bills & cash flow', icon: 'calendar_month' },
+  { to: '/review', label: 'Weekly review', icon: 'inbox' },
+]
+
 function isActive(pathname, item) {
   return item.end
     ? pathname === item.to
@@ -190,7 +196,7 @@ export default function MainLayout({ children }) {
           <Logo />
         </AppNavLink>
         <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
-          {[...NAV, { to: '/settings', label: 'Settings', icon: 'settings' }].map((item) => {
+          {[...NAV, ...MORE_NAV, { to: '/settings', label: 'Settings', icon: 'settings' }].map((item) => {
             const active = isActive(location.pathname, item)
             return (
               <AppNavLink

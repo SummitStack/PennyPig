@@ -39,7 +39,9 @@ export default function AuthShell({ title, subtitle, children, footer }) {
   return (
     <div className="grid min-h-screen bg-surface lg:grid-cols-2">
       <aside className="relative hidden overflow-hidden border-r border-border-hairline bg-surface-container-low lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <Logo size="lg" />
+        <a href="/" aria-label="PennyPig home" className="self-start">
+          <Logo size="lg" />
+        </a>
         <div className="relative max-w-md">
           <p className="font-display text-headline-xl font-semibold text-on-surface">
             Give every dollar a job.
@@ -68,9 +70,9 @@ export default function AuthShell({ title, subtitle, children, footer }) {
 
       <main className="flex items-center justify-center px-5 py-12">
         <div className="w-full max-w-sm animate-fade-in">
-          <div className="mb-8 lg:hidden">
+          <a href="/" aria-label="PennyPig home" className="mb-8 inline-block lg:hidden">
             <Logo size="lg" />
-          </div>
+          </a>
           <h1 className="font-display text-headline-lg text-on-surface">{title}</h1>
           {subtitle && <p className="mt-1.5 text-body-md text-on-surface-variant">{subtitle}</p>}
           <div className="mt-8">{children}</div>

@@ -1,6 +1,7 @@
 import { ModalBackdrop, modalPanel } from '../ui/Modal'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Icon from '../ui/Icon'
+import { goalLine, useGoalProjection } from '../Insights/GoalsCard'
 
 export default function TargetModal({ category, target, onSave, onClear, onClose }) {
   const [targetType, setTargetType] = useState(target?.targetType || 'monthly')
@@ -157,6 +158,8 @@ export default function TargetModal({ category, target, onSave, onClear, onClose
             </div>
           )}
 
+          {targetType === 'by_date' && <GoalFinish categoryId={category?.id} amount={amount} targetDate={targetDate} repeatMonths={repeatMonths} />}
+
           {error && <p className="text-label-sm text-status-error">{error}</p>}
 
           <div className="flex gap-2 pt-1">
@@ -188,5 +191,28 @@ export default function TargetModal({ category, target, onSave, onClear, onClose
         </form>
       </div>
     </ModalBackdrop>
+  )
+}
+
+/** Live "done by" line while a dated goal is being edited. */
+function GoalFinish({ categoryId, amount, targetDate, repeatMonths }) {
+  const target = useMemo(
+    () =>
+      Number(amount) > 0 && targetDate
+        ? { targetType: 'by_date', amount: Number(amount), targetDate, repeatMonths: Number(repeatMonths) || null }
+        : null,
+    [amount, targetDate, repeatMonths]
+  )
+  const p = useGoalProjection(categoryId, target)
+  if (!p) return null
+  return (
+    <p
+      data-testid="goal-finish"
+      className={`rounded-lg bg-surface-container px-space-sm py-1.5 text-label-sm ${
+        p.status === 'behind' ? 'text-status-warning' : 'text-on-surface-variant'
+      }`}
+    >
+      {goalLine(p)}
+    </p>
   )
 }

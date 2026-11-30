@@ -9,6 +9,8 @@ import MonthClosePanel from '../components/Budget/MonthClosePanel'
 import BudgetStartPanel from '../components/Budget/BudgetStartPanel'
 import CardPaymentFixPanel from '../components/Budget/CardPaymentFixPanel'
 import GigIncomePanel from '../components/Budget/GigIncomePanel'
+import PaydayPlanPanel from '../components/Budget/PaydayPlan'
+import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import Icon from '../components/ui/Icon'
 import Amount from '../components/ui/Amount'
 import { formatMonthLabel, shiftMonth, money } from '../lib/money'
@@ -149,6 +151,8 @@ export default function BudgetsPage() {
         </div>
 
         <div className="flex flex-col gap-4 xl:col-span-4">
+          <PaydayPlanPanel />
+          <SafeToSpendCard compact />
           <GigIncomePanel />
           <section className="card p-4">
             <div className="mb-3 flex items-center justify-between">
