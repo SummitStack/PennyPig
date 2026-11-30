@@ -18,17 +18,23 @@ export function addDays(key, n) {
   return dayKey(d)
 }
 
+function isStartingBalance(t) {
+  return t.payee === 'Starting balance' || t.merchant === 'Starting balance'
+}
+
 /**
  * Transactions to review: everything dated after `reviewedThrough` that isn't
  * already marked reviewed, plus anything still uncategorized from before.
- * Transfers between your own accounts are left out. Uncategorized come first,
- * then newest first.
+ * Transfers between your own accounts, starting balances and rows left out of
+ * the budget are skipped, since none of them needs a category. Uncategorized
+ * come first, then newest first.
  */
 export function reviewQueue({ transactions, reviewedThrough, reviewedIds = [], today, defaultDays = 14 }) {
   const since = reviewedThrough || addDays(today, -defaultDays)
   const seen = new Set(reviewedIds)
   const rows = (transactions || []).filter((t) => {
     if (t.transferAccountId && !t.categoryId) return false
+    if (isStartingBalance(t) || t.excludeFromBudget) return false
     if (seen.has(t.id)) return false
     const k = dayKey(t.date)
     if (k > today) return false
