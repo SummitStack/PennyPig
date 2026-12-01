@@ -22,6 +22,15 @@ export const FIXED_CATEGORY_RE =
 export const FIXED_PAYEE_RE =
   /\b(mortgage|rent|rental pmt|loan|lending|servicing|alimony|child support|insurance|geico|state farm|progressive|allstate|irs|tax|hoa|payroll|zelle|venmo|cash app|paypal transfer|transfer|xfer|payment thank|autopay|auto pay|ach pmt|electric|eversource|national grid|comcast|xfinity|verizon|at&t|t-mobile|spectrum|water|sewer)\b/i
 
+// Card and loan payments that the bank names in its own words, like
+// "AUTOMATIC PAYMENT - THANK" or "CREDIT CARD 3333 PAYMENT".
+export const CARD_PAYMENT_RE =
+  /\b(automatic payment|payment\s*-?\s*thank|(credit card|card|cc)[^a-z]*payment|online payment|e-?payment|epay)\b/i
+
+export function looksFixedPayee(name) {
+  return FIXED_PAYEE_RE.test(name || '') || CARD_PAYMENT_RE.test(name || '')
+}
+
 function categoryInfo(categories) {
   const byId = Object.fromEntries((categories || []).map((c) => [c.id, c]))
   const fixed = new Set()
@@ -97,7 +106,7 @@ export function topMerchants({
     if (row.why === 'skip') return 'skip'
     if (hiddenSet.has(key)) return 'Hidden by you'
     if (row.why === 'bill') return `Bill category: ${row.category?.name}`
-    if (FIXED_PAYEE_RE.test(row.t.payee || '') || FIXED_PAYEE_RE.test(row.t.merchant || '')) return 'Looks like a bill or transfer'
+    if (looksFixedPayee(row.t.payee) || looksFixedPayee(row.t.merchant)) return 'Looks like a bill or transfer'
     if (setUp.has(key)) return 'Set up as recurring'
     if (detected.has(key)) return 'Repeats every month'
     return null

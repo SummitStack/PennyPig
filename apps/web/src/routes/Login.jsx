@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import AuthShell, { FormError } from '../components/Auth/AuthShell'
 import EmailLinkSignIn from '../components/Auth/EmailLinkSignIn'
+import PasswordInput from '../components/Auth/PasswordInput'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -58,9 +59,8 @@ export default function LoginPage() {
               Forgot password?
             </Link>
           </div>
-          <input
+          <PasswordInput
             id="login-password"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

@@ -4,6 +4,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import AuthShell, { FormError } from '../components/Auth/AuthShell'
 import EmailLinkSignIn from '../components/Auth/EmailLinkSignIn'
+import PasswordInput from '../components/Auth/PasswordInput'
 
 export default function SignupPage() {
   const navigate = useNavigate()
@@ -84,9 +85,8 @@ export default function SignupPage() {
         </div>
         <div>
           <label htmlFor="signup-password" className="field-label">Password</label>
-          <input
+          <PasswordInput
             id="signup-password"
-            type="password"
             autoComplete="new-password"
             minLength={6}
             value={password}
@@ -98,9 +98,8 @@ export default function SignupPage() {
         </div>
         <div>
           <label htmlFor="signup-confirm" className="field-label">Confirm password</label>
-          <input
+          <PasswordInput
             id="signup-confirm"
-            type="password"
             autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import AuthShell, { FormError } from '../components/Auth/AuthShell'
+import PasswordInput from '../components/Auth/PasswordInput'
 
 /** Landing page for the reset link: the link signs the user in, then they pick a new password. */
 export default function ResetPasswordPage() {
@@ -77,9 +78,8 @@ export default function ResetPasswordPage() {
             <label htmlFor="reset-password" className="field-label">
               New password
             </label>
-            <input
+            <PasswordInput
               id="reset-password"
-              type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -92,9 +92,8 @@ export default function ResetPasswordPage() {
             <label htmlFor="reset-confirm" className="field-label">
               Confirm password
             </label>
-            <input
+            <PasswordInput
               id="reset-confirm"
-              type="password"
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
