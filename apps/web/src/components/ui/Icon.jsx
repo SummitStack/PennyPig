@@ -66,6 +66,11 @@ import {
   TrendingUp,
   Wallet,
   X,
+  Mountain,
+  Utensils,
+  Hourglass,
+  Store,
+  Users,
 } from 'lucide-react'
 
 /*
@@ -82,6 +87,11 @@ const ICONS = {
   arrow_forward: ArrowRight,
   arrow_upward: ArrowUp,
   auto_awesome: Sparkles,
+  landscape: Mountain,
+  restaurant: Utensils,
+  hourglass: Hourglass,
+  storefront: Store,
+  group: Users,
   balance: Scale,
   calendar_month: CalendarDays,
   call_split: Split,

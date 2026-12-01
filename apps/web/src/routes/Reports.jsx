@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { useStatPrefs, useTopMerchants } from '../components/Insights/useLifeStats'
 import MainLayout from '../components/Layout/MainLayout'
 import Icon from '../components/ui/Icon'
 import { useBudgetStore } from '../store/budgetStore'
@@ -48,6 +50,7 @@ function RangeBar({ value, max, tone = 'primary' }) {
 
 const TABS = [
   { id: 'spending', label: 'Spending' },
+  { id: 'merchants', label: 'Merchants' },
   { id: 'income', label: 'Income vs Expense' },
   { id: 'trends', label: 'Trends' },
   { id: 'networth', label: 'Net Worth' },
@@ -70,7 +73,11 @@ export default function Reports() {
   const accounts = useAccountStore((s) => s.linkedAccounts)
   const loadAccounts = useAccountStore((s) => s.loadAccounts)
 
-  const [tab, setTab] = useState('spending')
+  const location = useLocation()
+  const [tab, setTab] = useState(() => {
+    const want = new URLSearchParams(location.search).get('tab')
+    return TABS.some((t) => t.id === want) ? want : 'spending'
+  })
   // Default to the last 3 months: early in a month, "this month" is nearly empty.
   const [dateFrom, setDateFrom] = useState(() => monthBounds(shiftMonth(currentMonth, -2)).from)
   const [dateTo, setDateTo] = useState(() => monthBounds(currentMonth).to)
@@ -357,6 +364,8 @@ export default function Reports() {
         </div>
       )}
 
+      {tab === 'merchants' && <MerchantsTab from={dateFrom} to={dateTo} />}
+
       {tab === 'income' && (
         <div className="grid grid-cols-1 gap-space-md lg:grid-cols-3">
           {[
@@ -519,5 +528,95 @@ export default function Reports() {
         </div>
       )}
     </MainLayout>
+  )
+}
+
+/** Top merchants for the range, with bills left out and a way to hide or bring back a payee. */
+function MerchantsTab({ from, to }) {
+  const r = useTopMerchants({ from, to, limit: 25 })
+  const prefs = useStatPrefs()
+  const [showLeftOut, setShowLeftOut] = useState(false)
+  const hide = (key) => prefs.save({ merchantsHidden: [...new Set([...prefs.merchantsHidden, key])] })
+  const unhide = (key) => prefs.save({ merchantsHidden: prefs.merchantsHidden.filter((k) => k !== key) })
+  const max = r.merchants[0]?.total || 0
+  return (
+    <div className="card p-5 sm:p-6" data-testid="merchants-tab">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="font-display text-headline-sm text-on-surface">Top merchants</h2>
+          <p className="text-body-sm text-on-surface-variant">
+            Stores and places, not bills. Rent, mortgage, loans, utilities, insurance, subscriptions, transfers and anything that repeats every month are left out.
+          </p>
+        </div>
+        <span className="num text-body-sm text-on-surface-variant">Total {formatMoney(r.total)}</span>
+      </div>
+      {r.merchants.length === 0 ? (
+        <p className="text-body-sm text-on-surface-variant">No store spending in this range.</p>
+      ) : (
+        <ul className="flex flex-col gap-space-sm">
+          {r.merchants.map((m, i) => (
+            <li key={m.key} className="group/m" data-testid="merchant-report-row">
+              <div className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-body-sm text-on-surface">
+                  <span className="num mr-2 text-on-surface-variant">{i + 1}</span>
+                  {m.name}
+                  <span className="ml-2 text-label-md text-on-surface-variant">
+                    {m.count} visit{m.count === 1 ? '' : 's'} · avg {formatMoney(m.average)} · {m.category}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {m.change != null && Math.abs(m.change) >= 1 && (
+                    <span className={`num text-label-md ${m.change > 0 ? 'text-status-warning' : 'text-on-surface-variant'}`}>
+                      {m.change > 0 ? '+' : '\u2212'}
+                      {formatMoney(Math.abs(m.change))}
+                    </span>
+                  )}
+                  <span className="num text-body-sm font-semibold text-on-surface">{formatMoney(m.total)}</span>
+                  <button
+                    type="button"
+                    onClick={() => hide(m.key)}
+                    className="rounded px-1.5 py-0.5 text-label-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                    title="Not a merchant? Hide it from this list"
+                  >
+                    Hide
+                  </button>
+                </span>
+              </div>
+              <RangeBar value={m.total} max={max} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-label-md text-on-surface-variant">
+        Change is against the same number of days before {from}.
+      </p>
+      {r.excluded.length > 0 && (
+        <div className="mt-4 border-t border-border-hairline pt-3">
+          <button type="button" className="btn btn-ghost btn-sm px-0" onClick={() => setShowLeftOut((v) => !v)} aria-expanded={showLeftOut}>
+            {showLeftOut ? 'Hide' : 'Show'} what was left out ({r.excluded.length}, {formatMoney(r.excluded.reduce((s, e) => s + e.total, 0))})
+          </button>
+          {showLeftOut && (
+            <ul className="mt-2" data-testid="merchants-left-out">
+              {r.excluded.map((e) => (
+                <li key={e.key} className="flex items-center justify-between gap-3 border-b border-border-hairline py-1.5 text-body-sm last:border-0">
+                  <span className="min-w-0 truncate text-on-surface">
+                    {e.name}
+                    <span className="ml-2 text-label-md text-on-surface-variant">{e.reason}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="num text-on-surface-variant">{formatMoney(e.total)}</span>
+                    {e.reason === 'Hidden by you' && (
+                      <button type="button" onClick={() => unhide(e.key)} className="text-label-md text-primary">
+                        Show
+                      </button>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

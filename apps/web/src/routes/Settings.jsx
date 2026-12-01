@@ -3,6 +3,12 @@ import MainLayout from '../components/Layout/MainLayout'
 import Icon from '../components/ui/Icon'
 import { useAuthStore } from '../store/authStore'
 import { useTheme } from '../lib/theme'
+import { useEffect } from 'react'
+import { useTransactionStore } from '../store/transactionStore'
+import { getLeafCategories } from '../lib/categories'
+import { suggestExperienceCategoryIds } from '../lib/experiences'
+import { useStatPrefs } from '../components/Insights/useLifeStats'
+import { HouseholdStepper } from '../components/Insights/FoodCostCard'
 
 export default function SettingsPage() {
   const user = useAuthStore((s) => s.user)
@@ -38,6 +44,8 @@ export default function SettingsPage() {
             ))}
           </div>
         </SettingsSection>
+
+        <StatSettings />
 
         <SettingsSection icon="category" title="Categories">
           <p className="text-body-sm text-on-surface-variant">
@@ -86,5 +94,120 @@ function SettingsSection({ icon, title, children }) {
       </div>
       {children}
     </section>
+  )
+}
+
+/** Pick categories from the budget's spending categories, grouped by their group. */
+function CategoryChecklist({ selected, onChange, suggested = [], testid }) {
+  const categories = useTransactionStore((s) => s.categories)
+  const leaves = getLeafCategories(categories, 'expense').filter((c) => !c.isCcPayment)
+  const groups = {}
+  for (const c of leaves) {
+    const g = categories.find((x) => x.id === c.parentId)?.name || 'Other'
+    if (!groups[g]) groups[g] = []
+    groups[g].push(c)
+  }
+  const toggle = (id) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
+  return (
+    <div className="flex flex-col gap-3" data-testid={testid}>
+      {Object.entries(groups).map(([g, cats]) => (
+        <div key={g}>
+          <p className="mb-1.5 text-label-md text-on-surface-variant">{g}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {cats.map((c) => {
+              const on = selected.includes(c.id)
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(c.id)}
+                  className={`rounded-full border px-2.5 py-1 text-label-md transition-colors ${
+                    on ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border-hairline text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  {c.emoji ? `${c.emoji} ` : ''}
+                  {c.name}
+                  {!on && suggested.includes(c.id) ? ' ·' : ''}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function StatSettings() {
+  const prefs = useStatPrefs()
+  const categories = useTransactionStore((s) => s.categories)
+  const loadData = useTransactionStore((s) => s.loadData)
+  useEffect(() => {
+    if (categories.length === 0) loadData()
+  }, [categories.length, loadData])
+  useEffect(() => {
+    if (prefs.loaded && window.location.hash === '#experiences') {
+      document.getElementById('experiences')?.scrollIntoView({ block: 'start' })
+    }
+  }, [prefs.loaded])
+  if (!prefs.loaded) return null
+  const markedTxns = Object.values(prefs.experienceTxns).filter(Boolean).length
+  return (
+    <>
+      <SettingsSection icon="group" title="Household">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-body-sm text-on-surface-variant">People you buy food for. Food per person on the dashboard divides by this.</p>
+          <HouseholdStepper value={prefs.householdSize || 1} onChange={(n) => prefs.save({ householdSize: n })} />
+        </div>
+      </SettingsSection>
+
+      <SettingsSection icon="restaurant" title="Food categories">
+        <p className="mb-3 text-body-sm text-on-surface-variant">
+          What counts as food. Categories with “grocer” or “market” in the name count as groceries; the rest as eating out.
+          {!prefs.foodPicked ? ' Picked from your category names until you change them.' : ''}
+        </p>
+        <CategoryChecklist
+          selected={prefs.foodCategoryIds}
+          onChange={(ids) => prefs.save({ foodCategoryIds: ids })}
+          testid="food-categories"
+        />
+      </SettingsSection>
+
+      <div id="experiences" className="scroll-mt-20">
+        <SettingsSection icon="landscape" title="Experiences">
+          <p className="mb-3 text-body-sm text-on-surface-variant">
+            Spending in these categories counts toward Life well spent. Mark or unmark single transactions with the mountain on the Transactions page
+            {markedTxns ? ` (${markedTxns} marked so far)` : ''}. A dot marks a likely fit.
+          </p>
+          <CategoryChecklist
+            selected={prefs.experienceCategoryIds}
+            onChange={(ids) => prefs.save({ experienceCategoryIds: ids })}
+            suggested={suggestExperienceCategoryIds(categories)}
+            testid="experience-categories"
+          />
+        </SettingsSection>
+      </div>
+
+      {prefs.merchantsHidden.length > 0 && (
+        <SettingsSection icon="storefront" title="Hidden merchants">
+          <p className="mb-2 text-body-sm text-on-surface-variant">Left out of Top merchants.</p>
+          <ul>
+            {prefs.merchantsHidden.map((k) => (
+              <li key={k} className="flex items-center justify-between border-b border-border-hairline py-1.5 text-body-sm last:border-0">
+                <span className="capitalize text-on-surface">{k}</span>
+                <button
+                  type="button"
+                  className="text-label-md text-primary"
+                  onClick={() => prefs.save({ merchantsHidden: prefs.merchantsHidden.filter((x) => x !== k) })}
+                >
+                  Show again
+                </button>
+              </li>
+            ))}
+          </ul>
+        </SettingsSection>
+      )}
+    </>
   )
 }
