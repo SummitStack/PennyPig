@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useBudgetStore } from '../../store/budgetStore'
 import { useTransactionStore } from '../../store/transactionStore'
-import { openingFunds, startMonthOptions } from '../../lib/budgetMath'
-import { currentMonthKey, earliestMonth, formatMonthLabel, money } from '../../lib/money'
+import { openingFunds } from '../../lib/budgetMath'
+import { currentMonthKey, earliestMonth, formatMonthLabel, money, todayLocal } from '../../lib/money'
+import { startIsBeyondPlaid, startMonthChoices } from '../../lib/startDate'
 import { ModalBackdrop, modalPanel } from '../ui/Modal'
 import Icon from '../ui/Icon'
 
@@ -10,17 +11,27 @@ function firstOfMonth(month) {
   return new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-function StartModal({ initial, onClose }) {
+/**
+ * Picks the start date: the 1st of a month. Transactions before it are left
+ * out of the budget, reports, stats and register, and a bank linked later is
+ * asked for history back to it.
+ */
+export function StartModal({ initial, onClose, onSaved, intro = null }) {
   const transactions = useTransactionStore((s) => s.transactions)
   const accounts = useTransactionStore((s) => s.accounts)
+  const loadedFrom = useTransactionStore((s) => s.startMonth)
   const setBudgetStart = useBudgetStore((s) => s.setBudgetStart)
-  const options = useMemo(() => startMonthOptions(transactions, currentMonthKey()), [transactions])
+  const today = todayLocal()
+  const options = useMemo(() => startMonthChoices(today, transactions), [today, transactions])
   const [month, setMonth] = useState(initial || options[0] || currentMonthKey())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // Before the loaded start, the transactions needed for the opening figures
+  // aren't loaded yet, so the preview waits until after saving.
+  const canPreview = month !== 'all' && accounts.length > 0 && !(loadedFrom && month < loadedFrom)
   const funds = useMemo(
-    () => (month === 'all' ? null : openingFunds({ accounts, transactions, month })),
-    [accounts, transactions, month]
+    () => (canPreview ? openingFunds({ accounts, transactions, month }) : null),
+    [canPreview, accounts, transactions, month]
   )
 
   const save = async () => {
@@ -29,7 +40,10 @@ function StartModal({ initial, onClose }) {
     const result = await setBudgetStart(month === 'all' ? null : month)
     setBusy(false)
     if (result?.success === false) setError(result.error || 'Could not save')
-    else onClose()
+    else {
+      onSaved?.()
+      onClose()
+    }
   }
 
   return (
@@ -37,28 +51,39 @@ function StartModal({ initial, onClose }) {
       <div role="dialog" aria-labelledby="bs-title" className={`${modalPanel} max-w-md p-5`} data-testid="budget-start-modal">
         <div className="flex items-start justify-between gap-3">
           <h3 id="bs-title" className="font-display text-headline-sm text-on-surface">
-            Start your budget from
+            Start date
           </h3>
           <button type="button" className="btn btn-ghost h-8 w-8 p-0" aria-label="Close" onClick={onClose}>
             <Icon name="close" className="text-[18px]" />
           </button>
         </div>
+        {intro && <p className="mt-1 text-body-sm text-on-surface">{intro}</p>}
         <p className="mt-1 text-body-sm text-on-surface-variant">
-          What your budget accounts hold on the 1st becomes money to assign. Earlier months stay in your register but no
-          longer count against your budget.
+          PennyPig ignores everything before this date: it stays out of your budget, reports, stats and transaction list.
+          What your budget accounts hold that day becomes money to assign.
         </p>
 
         <label htmlFor="bs-month" className="mt-4 block text-label-md font-medium text-on-surface">
-          Month
+          Start on
         </label>
         <select id="bs-month" className="field mt-1 w-full" value={month} onChange={(e) => setMonth(e.target.value)}>
           {options.map((m) => (
             <option key={m} value={m}>
-              {formatMonthLabel(m)}
+              {firstOfMonth(m)}
             </option>
           ))}
-          <option value="all">All history (no start month)</option>
+          <option value="all">Everything (no start date)</option>
         </select>
+        {(month === 'all' || startIsBeyondPlaid(month, today)) && (
+          <p className="mt-2 text-label-md text-on-surface-variant" data-testid="budget-start-plaid-cap">
+            Banks only send the last 2 years when you link them, so anything older comes from imports.
+          </p>
+        )}
+        {!canPreview && month !== 'all' && loadedFrom && month < loadedFrom && (
+          <p className="mt-2 text-label-md text-on-surface-variant">
+            Transactions back to {firstOfMonth(month)} come back once you save.
+          </p>
+        )}
 
         {funds && (
           <dl className="mt-4 space-y-1.5 rounded-xl bg-surface-container p-3 text-body-sm" data-testid="budget-start-preview">
@@ -118,13 +143,13 @@ export default function BudgetStartPanel() {
   if (startMonth && viewing < startMonth) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
-        This month is before your budget starts in {formatMonthLabel(startMonth)}, so nothing here counts.
+        This month is before your start date, {firstOfMonth(startMonth)}, so nothing here counts.
       </p>
     )
   } else if (startMonth) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
-        Budget starts {formatMonthLabel(startMonth)}.
+        Starts {firstOfMonth(startMonth)}. Older transactions are ignored.
       </p>
     )
   } else if (hasOldHistory) {
@@ -154,7 +179,7 @@ export default function BudgetStartPanel() {
         onClick={() => setOpen(true)}
         data-testid="budget-start-open"
       >
-        {startMonth ? 'Change' : 'Choose a start month'}
+        {startMonth ? 'Change' : 'Pick a start date'}
       </button>
       {open && <StartModal initial={startMonth || thisMonth} onClose={() => setOpen(false)} />}
     </div>

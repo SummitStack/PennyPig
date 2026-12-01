@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { PlaidApiError, assertTokenMatchesEnv, plaidRequest } from '../../../../lib/plaid'
 import { getPlaidAccessToken } from '../../../../lib/plaidSync'
 import { requireAuthedClient } from '../../../../lib/supabaseServer'
+import { historyDaysFor } from '../../../../lib/startDate'
 
 /**
  * A Plaid Link token. With `account_id`, the token opens Link in update mode
  * for that account's bank, so the user can sign in again when the bank asks
  * (ITEM_LOGIN_REQUIRED). The connection and its accounts stay as they are.
+ * A new link asks Plaid for history back to the user's start date (up to
+ * 730 days); Plaid can't change that for a bank once it's linked.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -36,13 +39,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    let daysRequested: number | null = null
+    if (!updateAccessToken) {
+      const { data: profile } = await auth.supabase
+        .from('users')
+        .select('preferences')
+        .eq('id', auth.user.id)
+        .maybeSingle()
+      daysRequested = historyDaysFor(
+        (profile as { preferences?: { budgetStartMonth?: string } } | null)?.preferences?.budgetStartMonth ?? null,
+        new Date().toISOString().slice(0, 10)
+      )
+    }
+
     const { response, data } = await plaidRequest('/link/token/create', {
       client_name: 'PennyPig',
       language: 'en',
       country_codes: ['US'],
       user: { client_user_id: auth.user.id },
       // Update mode takes the existing access token and no products.
-      ...(updateAccessToken ? { access_token: updateAccessToken } : { products: ['transactions'] }),
+      ...(updateAccessToken
+        ? { access_token: updateAccessToken }
+        : { products: ['transactions'], transactions: { days_requested: daysRequested } }),
     })
 
     if (!response.ok) {

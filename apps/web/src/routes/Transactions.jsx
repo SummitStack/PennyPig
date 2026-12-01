@@ -416,6 +416,7 @@ export default function TransactionsPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-headline-lg text-on-surface">Transactions</h1>
+            <StartDateNote />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -592,5 +593,25 @@ export default function TransactionsPage() {
         </p>
       </div>
     </MainLayout>
+  )
+}
+
+/** One line under the title when a start date hides older transactions. */
+function StartDateNote() {
+  const startMonth = useTransactionStore((s) => s.startMonth)
+  const navigate = useNavigate()
+  if (!startMonth) return null
+  const label = new Date(`${startMonth}-01T12:00:00`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  return (
+    <p className="mt-0.5 text-body-sm text-on-surface-variant" data-testid="start-date-note">
+      Since your start date, {label}.{' '}
+      <button type="button" className="text-primary hover:underline" onClick={() => navigate('/settings')}>
+        Change
+      </button>
+    </p>
   )
 }

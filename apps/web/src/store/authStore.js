@@ -68,7 +68,7 @@ export const useAuthStore = create((set) => ({
             hydrated: false,
           })
           useAccountStore.setState({ linkedAccounts: [], hydrated: false })
-          useBudgetStore.setState({ budgets: {}, budgetIds: {}, hydrated: false, budgetStartMonth: null })
+          useBudgetStore.setState({ budgets: {}, budgetIds: {}, hydrated: false, budgetStartMonth: null, startChosen: false })
         }
       })
     } catch (err) {

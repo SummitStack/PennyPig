@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { startDateOf } from '../lib/startDate'
 import {
   mapCategory,
   getRootCategories,
@@ -245,6 +246,8 @@ export const useTransactionStore = create((set, get) => ({
   loading: false,
   error: null,
   hydrated: false,
+  // 'YYYY-MM' the user chose to start from; older transactions aren't loaded.
+  startMonth: null,
   selectedIds: [],
   filter: {
     search: '',
@@ -290,6 +293,19 @@ export const useTransactionStore = create((set, get) => ({
     try {
       await supabase.rpc('ensure_user_defaults')
 
+      // Transactions before the chosen start date are left out everywhere:
+      // budget, reports, stats and the register.
+      const {
+        data: { user: authUser },
+      } = await supabase.auth.getUser()
+      const prefsRes = authUser
+        ? await supabase.from('users').select('preferences').eq('id', authUser.id).maybeSingle()
+        : { data: null }
+      const startMonth = prefsRes.data?.preferences?.budgetStartMonth
+      const fromDate = startDateOf(startMonth)
+      let txnQuery = supabase.from('transactions').select('*')
+      if (fromDate) txnQuery = txnQuery.gte('date', fromDate)
+
       const [accountsRes, categoriesRes, transactionsRes, rulesRes, splitsRes, catRulesRes] =
         await Promise.all([
           supabase.from('accounts').select('*').order('created_at', { ascending: true }),
@@ -298,11 +314,7 @@ export const useTransactionStore = create((set, get) => ({
             .select('*')
             .order('sort_order', { ascending: true })
             .order('name', { ascending: true }),
-          supabase
-            .from('transactions')
-            .select('*')
-            .order('date', { ascending: false })
-            .limit(5000),
+          txnQuery.order('date', { ascending: false }).limit(5000),
           supabase.from('payee_rename_rules').select('*').order('rename_to'),
           supabase.from('transaction_splits').select('*'),
           supabase.from('payee_category_rules').select('*'),
@@ -374,6 +386,7 @@ export const useTransactionStore = create((set, get) => ({
         splits,
         categoryRules: (catRulesRes.data || []).map(mapCategoryRule),
         payeeRules: (rulesRes.data || []).map(mapRenameRule),
+        startMonth: fromDate ? startMonth : null,
         loading: false,
         hydrated: true,
       })

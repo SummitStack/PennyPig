@@ -6,12 +6,18 @@ import { useTransactionStore } from '../../store/transactionStore'
 import { useBudgetStore } from '../../store/budgetStore'
 import { authFetch } from '../../lib/authFetch'
 import Icon from '../ui/Icon'
+import { StartModal } from '../Budget/BudgetStartPanel'
+import { currentMonthKey } from '../../lib/money'
 
 export default function PlaidLinkButton() {
   const user = useAuthStore((state) => state.user)
   const loadAccounts = useAccountStore((state) => state.loadAccounts)
   const loadData = useTransactionStore((state) => state.loadData)
   const loadBudgets = useBudgetStore((state) => state.loadBudgets)
+  const startMonth = useBudgetStore((state) => state.budgetStartMonth)
+  const startChosen = useBudgetStore((state) => state.startChosen)
+  const [askStart, setAskStart] = useState(false)
+  const [openWhenReady, setOpenWhenReady] = useState(false)
   const [linkToken, setLinkToken] = useState(null)
   const [linking, setLinking] = useState(false)
   const [error, setError] = useState(null)
@@ -34,11 +40,13 @@ export default function PlaidLinkButton() {
       }
     }
 
+    setLinkToken(null)
     fetchLinkToken()
     return () => {
       cancelled = true
     }
-  }, [user])
+    // The token carries how much history to ask for, so a new start needs a new token.
+  }, [user, startMonth, startChosen])
 
   const onSuccess = useCallback(
     async (public_token) => {
@@ -84,6 +92,19 @@ export default function PlaidLinkButton() {
     },
   })
 
+  // After the start date is picked, go straight on to the bank.
+  useEffect(() => {
+    if (openWhenReady && ready && linkToken) {
+      setOpenWhenReady(false)
+      open()
+    }
+  }, [openWhenReady, ready, linkToken, open])
+
+  const connect = () => {
+    if (!startChosen) setAskStart(true)
+    else open()
+  }
+
   // A raw env error ("PLAID_CLIENT_ID is not set") used to show under a button
   // stuck on "Preparing…". Show a plain unavailable state instead.
   if (error && !linkToken) {
@@ -104,7 +125,7 @@ export default function PlaidLinkButton() {
     <div className="flex flex-col items-start gap-1">
       <button
         type="button"
-        onClick={() => open()}
+        onClick={connect}
         disabled={!ready || !linkToken || linking}
         className="btn btn-primary py-2.5"
       >
@@ -112,6 +133,14 @@ export default function PlaidLinkButton() {
         {linking ? 'Connecting…' : !linkToken ? 'Preparing…' : 'Connect a bank'}
       </button>
       {error && <p className="text-label-md text-status-error">{error}</p>}
+      {askStart && (
+        <StartModal
+          initial={startMonth || currentMonthKey()}
+          intro="Before you connect a bank, pick how far back PennyPig should look. This sets how much history the bank sends, and that can't change once it's linked."
+          onSaved={() => setOpenWhenReady(true)}
+          onClose={() => setAskStart(false)}
+        />
+      )}
     </div>
   )
 }
