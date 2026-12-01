@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PlaidApiError, assertPlaidOk, friendlyPlaidMessage } from '../src/lib/plaid'
+import { PlaidApiError, assertPlaidOk, assertTokenMatchesEnv, friendlyPlaidMessage, plaidTokenEnv } from '../src/lib/plaid'
 import { fetchTransactionChanges } from '../src/lib/plaidSync'
 
 function reply(status: number, body: unknown) {
@@ -76,5 +76,29 @@ describe('fetchTransactionChanges', () => {
   it('turns an expired login into a reconnect error', async () => {
     stub([[400, { error_code: 'ITEM_LOGIN_REQUIRED' }]])
     await expect(fetchTransactionChanges('token', 'c0')).rejects.toMatchObject({ needsReconnect: true })
+  })
+})
+
+describe('Plaid environment of a token', () => {
+  const saved = process.env.PLAID_ENV
+  afterEach(() => {
+    process.env.PLAID_ENV = saved
+  })
+
+  it('reads the environment from the token prefix', () => {
+    expect(plaidTokenEnv('access-sandbox-abc')).toBe('sandbox')
+    expect(plaidTokenEnv('access-production-abc')).toBe('production')
+    expect(plaidTokenEnv('something-else')).toBeNull()
+  })
+
+  it('refuses a sandbox token once the app runs on production', () => {
+    process.env.PLAID_ENV = 'production'
+    expect(() => assertTokenMatchesEnv('access-sandbox-abc')).toThrow(/test bank/)
+    expect(() => assertTokenMatchesEnv('access-production-abc')).not.toThrow()
+  })
+
+  it('lets a sandbox token through on sandbox', () => {
+    process.env.PLAID_ENV = 'sandbox'
+    expect(() => assertTokenMatchesEnv('access-sandbox-abc')).not.toThrow()
   })
 })
