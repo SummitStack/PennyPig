@@ -89,7 +89,9 @@ export const useAccountStore = create((set, get) => ({
     // Assign (before, it only changed the account balance). The account starts
     // at 0 and the inflow brings it to the entered balance.
     const startingAmount = Number(balance) || 0
-    const recordStarting = onBudget && accountType !== 'credit' && startingAmount > 0
+    // Money already invested was never budget money, even if the account is on budget.
+    const recordStarting =
+      onBudget && accountType !== 'credit' && accountType !== 'investment' && startingAmount > 0
     // Debt you already owe (credit card, loan) is recorded as a "Starting
     // balance" transaction too, but kept out of the budget: it was spent before
     // you started budgeting, so it shouldn't show as this month's spending or

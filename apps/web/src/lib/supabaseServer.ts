@@ -79,9 +79,18 @@ export async function ensureUserProfile(supabase: SupabaseClient, _user?: User) 
   if (error) throw new Error(error.message)
 }
 
+// Plaid investment subtypes, for the rare account that arrives without its type.
+const INVESTMENT_SUBTYPES =
+  /^(401a|401k|403b|457b|529|brokerage|ira|roth|roth 401k|sep ira|simple ira|sarsep|keogh|retirement|pension|profit sharing plan|stock plan|mutual fund|non-taxable brokerage account|education savings account|ugma|utma|crypto exchange|variable annuity|fixed annuity|other annuity|isa|sipp|tfsa|rrsp|rrif|resp|rdsp|lira|lif|lrif|lrsp|prif|rlif|qshr|gic|trust)$/
+
 export function mapPlaidAccountType(type?: string, subtype?: string) {
   const kind = String(type || '').toLowerCase()
   const value = (subtype || type || 'other').toLowerCase()
+  // Brokerage and retirement accounts count toward net worth but aren't budgeted.
+  // Before this they were saved as 'other'. An HSA with only a depository type
+  // stays cash, since that's the money people spend from.
+  if (kind === 'investment' || kind === 'brokerage') return 'investment'
+  if (!kind && INVESTMENT_SUBTYPES.test(value)) return 'investment'
   // Mortgages, student, auto and other loans are debts. Before this they fell
   // through to 'other' and counted toward net worth as money the user has.
   if (kind === 'loan' || /mortgage|loan|student|auto|home equity|line of credit/.test(value)) {
@@ -97,5 +106,5 @@ export function mapPlaidAccountType(type?: string, subtype?: string) {
 /** Loans and investments are tracked for net worth but kept out of the budget. */
 export function plaidAccountOnBudget(type?: string) {
   const kind = String(type || '').toLowerCase()
-  return kind !== 'loan' && kind !== 'investment'
+  return kind !== 'loan' && kind !== 'investment' && kind !== 'brokerage'
 }

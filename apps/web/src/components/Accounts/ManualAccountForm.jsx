@@ -9,6 +9,7 @@ const ACCOUNT_TYPES = [
   { value: 'cash', label: 'Cash' },
   { value: 'credit', label: 'Credit card' },
   { value: 'loan', label: 'Loan' },
+  { value: 'investment', label: 'Investment or retirement' },
   { value: 'other', label: 'Other' },
 ]
 
@@ -80,7 +81,17 @@ export default function ManualAccountForm({ onClose, onCreated }) {
               <label htmlFor="ma-type" className="field-label">
                 Type
               </label>
-              <select id="ma-type" value={accountType} onChange={(e) => setAccountType(e.target.value)} className="field">
+              <select
+                id="ma-type"
+                value={accountType}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setAccountType(next)
+                  // Investments are tracked for net worth, not budgeted. The box stays editable.
+                  if (next === 'investment') setOnBudget(false)
+                }}
+                className="field"
+              >
                 {ACCOUNT_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
@@ -115,7 +126,7 @@ export default function ManualAccountForm({ onClose, onCreated }) {
             <span>
               <span className="font-medium">Use in my budget</span>
               <span className="block text-label-md text-on-surface-variant">
-                {onBudget && !isDebt && amount > 0
+                {onBudget && !isDebt && accountType !== 'investment' && amount > 0
                   ? `${amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })} will be added to Ready to Assign as a starting balance.`
                   : 'Turn off for accounts you only want to track, like a retirement account.'}
               </span>

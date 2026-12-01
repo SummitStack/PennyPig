@@ -70,3 +70,9 @@ Applied to project `fnlejvzgcrnwcsxelnqz` via Supabase MCP.
 - `transactions.for_next_month`: income that funds next month's budget
 - `category_targets`: `percent`, `percent_of` ('all' | 'gig'), `repeat_months`;
   `target_type` also allows 'percent_income'
+
+## 20261201_investment_account_type.sql
+- Adds `investment` to `accounts_account_type_check`
+- Apply before deploying the code that saves `investment`, or linking a bank
+  with an investment account fails the constraint
+- Plaid investment accounts saved as `other` move to `investment` on next sync

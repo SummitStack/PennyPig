@@ -207,13 +207,17 @@ async function refreshBalances(supabase: SupabaseClient, userId: string, accessT
     (storedTypes || []).map((r: any) => [r.plaid_account_id, r.account_type])
   )
   for (const plaidAccount of accountsResult.data.accounts || []) {
-    // Repair loans saved as 'other' by the old type mapping, so they count
-    // as debts in net worth and stay out of the budget.
+    // Repair accounts saved as 'other' by the old type mapping. Loans then
+    // count as debts and leave the budget. Investments get their own type and
+    // keep whatever budget setting they have (they were linked off-budget).
     const mapped = mapPlaidAccountType(plaidAccount.type, plaidAccount.subtype)
+    const wasOther = typeByPlaidId.get(plaidAccount.account_id) === 'other'
     const repair =
-      typeByPlaidId.get(plaidAccount.account_id) === 'other' && mapped === 'loan'
+      wasOther && mapped === 'loan'
         ? { account_type: mapped, on_budget: plaidAccountOnBudget(plaidAccount.type) }
-        : {}
+        : wasOther && mapped === 'investment'
+          ? { account_type: mapped }
+          : {}
     await supabase
       .from('accounts')
       .update({
