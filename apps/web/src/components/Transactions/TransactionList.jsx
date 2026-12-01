@@ -567,7 +567,10 @@ function TransactionRow({
           {isTransfer ? (
             <span className="px-1 text-body-sm text-on-surface-variant">Transfer</span>
           ) : txn.excludeFromBudget ? (
-            <span className="px-1 text-body-sm text-on-surface-variant" title="Recorded before you started budgeting">
+            <span
+              className="px-1 text-body-sm text-on-surface-variant"
+              title={txn.inTrackingAccount ? 'This account is tracked for net worth only' : 'Recorded before you started budgeting'}
+            >
               Not in budget
             </span>
           ) : txn.isSplit ? (

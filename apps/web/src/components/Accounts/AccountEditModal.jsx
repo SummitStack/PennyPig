@@ -12,6 +12,7 @@ const TYPE_OPTIONS = [
   { value: 'cash', label: 'Cash' },
   { value: 'credit', label: 'Credit card' },
   { value: 'loan', label: 'Loan or mortgage' },
+  { value: 'investment', label: 'Investment or retirement' },
   { value: 'other', label: 'Other' },
 ]
 
@@ -123,8 +124,8 @@ export default function AccountEditModal({ account, onClose }) {
               onChange={(e) => {
                 const next = e.target.value
                 setType(next)
-                // A loan is tracked, not budgeted. Pick it for them; the box stays editable.
-                if (next === 'loan') setOnBudget(false)
+                // Loans and investments are tracked, not budgeted. Pick it for them; the box stays editable.
+                if (next === 'loan' || next === 'investment') setOnBudget(false)
               }}
               className="field"
             >
@@ -136,7 +137,7 @@ export default function AccountEditModal({ account, onClose }) {
             </select>
             {type === 'other' && Math.abs(Number(account.balance) || 0) >= 1000 && (
               <p className="mt-1 text-label-md text-status-warning" data-testid="type-hint">
-                If this is a loan or mortgage, pick that so it counts as money owed.
+                If this is a loan or mortgage, pick that so it counts as money owed. If it's a brokerage or retirement account, pick Investment.
               </p>
             )}
             {DEBT_TYPES.has(type) && !DEBT_TYPES.has(account.type) && (

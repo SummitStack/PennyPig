@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS public.accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   account_type text NOT NULL CHECK (
-    account_type = ANY (ARRAY['credit','debit','checking','savings','cash','loan','other'])
+    account_type = ANY (ARRAY['credit','debit','checking','savings','cash','loan','investment','other'])
   ),
   name text NOT NULL,
   plaid_account_id text UNIQUE,

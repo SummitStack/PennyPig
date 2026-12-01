@@ -20,6 +20,7 @@ import { linkedPlaidAccounts, syncAllLinked } from '../lib/plaidSyncClient'
 function accountIcon(type) {
   if (type === 'credit') return 'credit_card'
   if (type === 'savings') return 'savings'
+  if (type === 'investment') return 'trending_up'
   if (type === 'loan') return 'real_estate_agent'
   return 'account_balance'
 }

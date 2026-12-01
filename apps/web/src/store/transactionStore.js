@@ -15,6 +15,7 @@ import {
   resolveToLeafCategoryId,
   suggestLeafCategoryId,
 } from '../lib/categorySuggest'
+import { excludedFromBudget, isTrackingOnly } from '../lib/trackingAccounts'
 
 function isPureTransfer(txn) {
   return txn.transferAccountId && !txn.categoryId && !txn.isSplit
@@ -130,7 +131,8 @@ function mapTransaction(row, accountsById, categoriesById, splits = []) {
     transferAccountId: row.transfer_account_id || null,
     transferTransactionId: row.transfer_transaction_id || null,
     isSplit: Boolean(row.is_split) || enrichedSplits.length > 0,
-    excludeFromBudget: Boolean(row.exclude_from_budget),
+    excludeFromBudget: excludedFromBudget(row, account),
+    inTrackingAccount: isTrackingOnly(account),
     forNextMonth: Boolean(row.for_next_month),
     splits: enrichedSplits,
   }

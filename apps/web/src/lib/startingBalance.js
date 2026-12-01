@@ -28,6 +28,8 @@ export function startingBalanceEntry({ type, balance, importedSum }) {
     // Debt owed before budgeting started is not this month's spending.
     return { amount: Math.abs(rounded), inflow: rounded < 0, excludeFromBudget: true }
   }
+  // What's already invested was never budget money, so it never reaches Ready to Assign.
+  if (type === 'investment') return { amount: Math.abs(rounded), inflow: rounded > 0, excludeFromBudget: true }
   // Positive cash becomes budgetable income; an overdraft is kept out of the budget.
   return { amount: Math.abs(rounded), inflow: rounded > 0, excludeFromBudget: rounded < 0 }
 }
