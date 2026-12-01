@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import MainLayout from '../components/Layout/MainLayout'
+import StartDateSection from '../components/Settings/StartDateSection'
 import Icon from '../components/ui/Icon'
 import { useAuthStore } from '../store/authStore'
 import { useTheme } from '../lib/theme'
@@ -21,6 +22,8 @@ export default function SettingsPage() {
         <div>
           <h1 className="font-display text-headline-lg text-on-surface">Settings</h1>
         </div>
+
+        <StartDateSection />
 
         <SettingsSection icon="palette" title="Appearance">
           <div className="inline-flex rounded-xl border border-border-hairline bg-surface-container p-1" role="radiogroup" aria-label="Theme">

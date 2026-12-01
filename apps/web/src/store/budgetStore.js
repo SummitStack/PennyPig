@@ -50,6 +50,8 @@ export const useBudgetStore = create((set, get) => ({
   hydrated: false,
   // YYYY-MM the budget starts from, or null to use all history.
   budgetStartMonth: null,
+  // True once the user has picked a start, "all history" included.
+  startChosen: false,
 
   /** Read the chosen start month from the user's profile preferences. */
   loadBudgetStart: async () => {
@@ -61,14 +63,15 @@ export const useBudgetStore = create((set, get) => ({
     const { data, error } = await supabase.from('users').select('preferences').eq('id', user.id).maybeSingle()
     if (error) return
     const month = data?.preferences?.budgetStartMonth
-    set({ budgetStartMonth: /^\d{4}-\d{2}$/.test(month || '') ? month : null })
+    const valid = /^\d{4}-\d{2}$/.test(month || '')
+    set({ budgetStartMonth: valid ? month : null, startChosen: valid || Boolean(data?.preferences?.startChosen) })
   },
 
   /** Save the start month (null goes back to using all history). */
   setBudgetStart: async (month) => {
     const value = month && /^\d{4}-\d{2}$/.test(month) ? month : null
     if (!supabase) {
-      set({ budgetStartMonth: value })
+      set({ budgetStartMonth: value, startChosen: true })
       return { success: true }
     }
     const {
@@ -84,9 +87,13 @@ export const useBudgetStore = create((set, get) => ({
     const preferences = { ...(data?.preferences || {}) }
     if (value) preferences.budgetStartMonth = value
     else delete preferences.budgetStartMonth
+    // Remembers that a start was picked, even "all history", so linking a bank doesn't ask again.
+    preferences.startChosen = true
     const { error } = await supabase.from('users').update({ preferences }).eq('id', user.id)
     if (error) return { success: false, error: error.message }
-    set({ budgetStartMonth: value })
+    set({ budgetStartMonth: value, startChosen: true })
+    // Older transactions drop out (or come back) everywhere.
+    await useTransactionStore.getState().loadData()
     return { success: true }
   },
 
