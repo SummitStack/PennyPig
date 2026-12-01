@@ -6,6 +6,8 @@ import { leafExpenseOptgroups, resolveToLeafCategoryId } from '../../lib/categor
 import { absAmount, formatMoney, isInflow, money } from '../../lib/money'
 import { normalizePayeeKey } from '../../lib/payee'
 import Icon from '../ui/Icon'
+import { usePrefsStore } from '../../store/prefsStore'
+import { canMarkExperience, isExperience, toggleExperienceMark } from '../../lib/experiences'
 
 function formatDate(d) {
   const date = d instanceof Date ? d : new Date(`${String(d).slice(0, 10)}T00:00:00`)
@@ -499,6 +501,58 @@ function SplitEditor({ txn, categories, onSave, onClear, onClose }) {
   )
 }
 
+/** Experience marks from saved preferences: categories that count, plus per-transaction overrides. */
+function useExperienceMarks() {
+  const prefs = usePrefsStore((s) => s.prefs)
+  const loaded = usePrefsStore((s) => s.loaded)
+  const load = usePrefsStore((s) => s.load)
+  const save = usePrefsStore((s) => s.save)
+  useEffect(() => {
+    if (!loaded) load()
+  }, [loaded, load])
+  return useMemo(
+    () => ({
+      categoryIds: Array.isArray(prefs.experienceCategoryIds) ? prefs.experienceCategoryIds : [],
+      txnMarks: prefs.experienceTxns && typeof prefs.experienceTxns === 'object' ? prefs.experienceTxns : {},
+      save,
+    }),
+    [prefs.experienceCategoryIds, prefs.experienceTxns, save]
+  )
+}
+
+/** Mountain button: counts this transaction toward Life well spent, or stops counting it. */
+function ExperienceToggle({ txn, compact = false }) {
+  const marks = useExperienceMarks()
+  if (!canMarkExperience(txn)) return null
+  const on = isExperience(txn, marks)
+  const toggle = (e) => {
+    e.stopPropagation()
+    marks.save({ experienceTxns: toggleExperienceMark(txn, marks) })
+  }
+  const label = on ? 'Stop counting as an experience' : 'Count as an experience'
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      data-testid="experience-toggle"
+      className={
+        compact
+          ? `btn btn-ghost h-8 w-8 shrink-0 p-0 ${on ? 'text-primary' : 'text-on-surface-variant'}`
+          : `rounded p-1 transition-opacity hover:bg-surface-container-high ${
+              on
+                ? 'text-primary'
+                : 'text-on-surface-variant opacity-0 hover:text-on-surface focus-visible:opacity-100 group-hover/row:opacity-100'
+            }`
+      }
+    >
+      <Icon name="landscape" className={compact ? 'text-[16px]' : 'text-[16px]'} />
+    </button>
+  )
+}
+
 function TransactionRow({
   txn,
   accountsById,
@@ -616,6 +670,7 @@ function TransactionRow({
         )}
         <td className="px-2 py-2">
           <div className="flex items-center justify-center gap-0.5">
+            <ExperienceToggle txn={txn} />
             {!isTransfer && (
               <button
                 type="button"
@@ -767,6 +822,7 @@ function TransactionCard({
               <Icon name={txn.cleared ? 'lock' : 'radio_button_unchecked'} className="text-[16px]" />
             </button>
           )}
+          <ExperienceToggle txn={txn} compact />
           <button
             type="button"
             onClick={() => onDelete(txn)}
@@ -782,7 +838,7 @@ function TransactionCard({
 }
 
 /** Shown when transactions are selected: categorize or clear them all at once. */
-function BulkBar({ count, categories, onCategorize, onClear, onDone, busy }) {
+function BulkBar({ count, categories, onCategorize, onClear, onExperience, onDone, busy }) {
   return (
     <div
       className="sticky top-14 z-20 flex flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-container px-3 py-2 lg:top-0"
@@ -801,6 +857,10 @@ function BulkBar({ count, categories, onCategorize, onClear, onDone, busy }) {
       <button type="button" className="btn btn-secondary btn-sm" onClick={onClear} disabled={busy}>
         <Icon name="lock" className="text-[16px]" />
         Clear
+      </button>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={onExperience} disabled={busy} data-testid="bulk-experience">
+        <Icon name="landscape" className="text-[16px]" />
+        Experience
       </button>
       <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={onDone} disabled={busy}>
         Deselect
@@ -833,6 +893,7 @@ export default function TransactionList() {
   const budgets = useBudgetStore((state) => state.budgets)
   const currentMonth = useBudgetStore((state) => state.currentMonth)
 
+  const experienceMarks = useExperienceMarks()
   const [splitOpenId, setSplitOpenId] = useState(null)
   const [sortKey, setSortKey] = useState(null)
   const [sortDir, setSortDir] = useState('desc')
@@ -1018,6 +1079,27 @@ export default function TransactionList() {
     setSelectedIds([])
   }
 
+  // Mark every selected spending transaction as an experience; if all already are, unmark them.
+  async function bulkExperience() {
+    const picked = selectedTxns.filter(canMarkExperience)
+    if (picked.length === 0) {
+      setBulkNote('Only spending can count as an experience.')
+      return
+    }
+    const allOn = picked.every((t) => isExperience(t, experienceMarks))
+    let marks = { ...experienceMarks.txnMarks }
+    for (const t of picked) {
+      if (isExperience(t, { ...experienceMarks, txnMarks: marks }) === allOn) {
+        marks = toggleExperienceMark(t, { ...experienceMarks, txnMarks: marks })
+      }
+    }
+    setBulkBusy(true)
+    await experienceMarks.save({ experienceTxns: marks })
+    setBulkBusy(false)
+    setBulkNote(`${allOn ? 'Unmarked' : 'Marked'} ${picked.length} as experience${picked.length === 1 ? '' : 's'}.`)
+    setSelectedIds([])
+  }
+
   return (
     <div>
       {selectedIds.length > 0 && (
@@ -1026,6 +1108,7 @@ export default function TransactionList() {
           categories={categories}
           onCategorize={bulkCategorize}
           onClear={bulkClear}
+          onExperience={bulkExperience}
           onDone={() => setSelectedIds([])}
           busy={bulkBusy}
         />

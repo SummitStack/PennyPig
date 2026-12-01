@@ -16,6 +16,10 @@ import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import ThisWeekCard from '../components/Insights/ThisWeekCard'
 import GoalsCard from '../components/Insights/GoalsCard'
 import PaydayPlanPanel from '../components/Budget/PaydayPlan'
+import DaysAheadCard from '../components/Insights/DaysAheadCard'
+import FoodCostCard from '../components/Insights/FoodCostCard'
+import ExperiencesCard from '../components/Insights/ExperiencesCard'
+import TopMerchantsCard from '../components/Insights/TopMerchantsCard'
 
 function accountIcon(type) {
   if (type === 'credit') return 'credit_card'
@@ -393,8 +397,17 @@ export default function Dashboard() {
           <Stat label="Net worth" value={money(netWorth)} />
         </div>
 
+        {!newUser && (
+          <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-3" data-testid="life-stats">
+            <ExperiencesCard />
+            <FoodCostCard />
+            <DaysAheadCard />
+          </div>
+        )}
+
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
-          <section className="card p-5 sm:p-6 lg:col-span-2">
+          <div className="flex flex-col gap-5 lg:col-span-2">
+          <section className="card p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="font-display text-headline-sm text-on-surface">Top categories</h2>
@@ -447,6 +460,8 @@ export default function Dashboard() {
               </ul>
             )}
           </section>
+          {!newUser && <TopMerchantsCard />}
+          </div>
 
           <div className="flex flex-col gap-5">
             <GoalsCard />
