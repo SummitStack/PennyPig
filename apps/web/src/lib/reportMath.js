@@ -11,6 +11,7 @@ import {
   shiftMonth,
 } from './money'
 import { incomeForMonth, leafActivity } from './budgetMath'
+import { incomePart } from './reimbursements'
 
 /** Credit cards and loans: money owed, whatever sign the balance is stored with. */
 export function isLiability(account) {
@@ -179,7 +180,7 @@ export function incomeVsExpense({
 
     const amt = Number(txn.amount) || 0
     if (incomeIds.has(txn.categoryId) && amt < 0) {
-      income += -amt
+      income += incomePart(txn)
     } else if (amt > 0) {
       expense += amt
     }

@@ -7,6 +7,7 @@
 import { incomeMonthKey } from './budgetMath'
 import { monthKeyFromDate, shiftMonth } from './money'
 import { isGigTransaction } from './rules'
+import { incomePart } from './reimbursements'
 
 // Payers that usually mean gig or platform work.
 export const GIG_PAYERS =
@@ -45,7 +46,7 @@ export function gigIncomeForMonth({ transactions, rules, month, byArrival = fals
     if (!isGigPay(txn, rules)) continue
     const key = byArrival ? monthKeyFromDate(txn.date) : incomeMonthKey(txn)
     if (key !== month) continue
-    total += -Number(txn.amount)
+    total += incomePart(txn)
   }
   return Math.round(total * 100) / 100
 }
@@ -62,7 +63,7 @@ export function gigSummary({ transactions, rules, month, months = 6 }) {
   let payouts = 0
   for (const t of gig) {
     const key = monthKeyFromDate(t.date)
-    totals[key] = (totals[key] || 0) + -Number(t.amount)
+    totals[key] = (totals[key] || 0) + incomePart(t)
     if (key === month) payouts += 1
   }
   const history = []

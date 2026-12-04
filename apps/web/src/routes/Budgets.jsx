@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
-import { useBudgetStore, useReadyToAssign } from '../store/budgetStore'
+import { useBudgetStore, useOwedBack, useReadyToAssign } from '../store/budgetStore'
 import { useAccountStore } from '../store/accountStore'
 import { useTransactionStore } from '../store/transactionStore'
 import MainLayout from '../components/Layout/MainLayout'
@@ -38,6 +38,7 @@ export default function BudgetsPage() {
   const [syncLoading, setSyncLoading] = useState(false)
   const [syncMessage, setSyncMessage] = useState(null)
   const readyToAssign = useReadyToAssign()
+  const owedBack = useOwedBack()
   const hasLinked = linkedPlaidAccounts(accounts).length > 0
 
   useEffect(() => {
@@ -133,6 +134,11 @@ export default function BudgetsPage() {
                   ? 'Every dollar has a job'
                   : 'Give these dollars a job'}
             </div>
+            {owedBack > 0 && (
+              <div className="text-label-md text-status-warning" data-testid="rta-owed-note">
+                {money(owedBack)} held back until you're paid back
+              </div>
+            )}
           </div>
           <Amount
             value={money(readyToAssign)}

@@ -63,6 +63,7 @@ export const useAuthStore = create((set) => ({
           set({ user: null, loading: false, dataReady: false })
           useTransactionStore.setState({
             transactions: [],
+            reimbursementMatches: [],
             categories: [],
             accounts: [],
             hydrated: false,

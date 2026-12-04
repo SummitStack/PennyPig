@@ -86,6 +86,9 @@ CREATE TABLE IF NOT EXISTS public.transactions (
   transfer_transaction_id uuid,
   is_split boolean NOT NULL DEFAULT false,
   exclude_from_budget boolean NOT NULL DEFAULT false,
+  -- Spending you expect back (see migrations/20261204_reimbursements.sql)
+  reimbursable boolean NOT NULL DEFAULT false,
+  reimburse_from text,
   last_sync_check timestamptz,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
@@ -224,3 +227,68 @@ CREATE POLICY recurring_transactions_delete_own ON public.recurring_transactions
   FOR DELETE USING (auth.uid() = user_id);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.recurring_transactions TO authenticated;
+
+-- ============================================================
+-- Reimbursement matches (see migrations/20261204_reimbursements.sql)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS public.reimbursement_matches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  -- The reimbursable spending (an outflow).
+  expense_id uuid NOT NULL REFERENCES public.transactions(id) ON DELETE CASCADE,
+  -- The deposit that paid it back (an inflow).
+  inflow_id uuid NOT NULL REFERENCES public.transactions(id) ON DELETE CASCADE,
+  -- Dollars of the expense this deposit covers. Always positive.
+  amount numeric(15,2) NOT NULL CHECK (amount > 0),
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (expense_id, inflow_id),
+  CHECK (expense_id <> inflow_id)
+);
+
+CREATE INDEX IF NOT EXISTS reimbursement_matches_user_idx
+  ON public.reimbursement_matches (user_id);
+CREATE INDEX IF NOT EXISTS reimbursement_matches_inflow_idx
+  ON public.reimbursement_matches (inflow_id);
+
+ALTER TABLE public.reimbursement_matches ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS reimbursement_matches_select_own ON public.reimbursement_matches;
+CREATE POLICY reimbursement_matches_select_own ON public.reimbursement_matches
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- Both transactions must belong to the same user who owns the match.
+DROP POLICY IF EXISTS reimbursement_matches_insert_own ON public.reimbursement_matches;
+CREATE POLICY reimbursement_matches_insert_own ON public.reimbursement_matches
+  FOR INSERT WITH CHECK (
+    auth.uid() = user_id
+    AND EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.id = expense_id AND t.user_id = auth.uid()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.id = inflow_id AND t.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS reimbursement_matches_update_own ON public.reimbursement_matches;
+CREATE POLICY reimbursement_matches_update_own ON public.reimbursement_matches
+  FOR UPDATE USING (auth.uid() = user_id)
+  WITH CHECK (
+    auth.uid() = user_id
+    AND EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.id = expense_id AND t.user_id = auth.uid()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.id = inflow_id AND t.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS reimbursement_matches_delete_own ON public.reimbursement_matches;
+CREATE POLICY reimbursement_matches_delete_own ON public.reimbursement_matches
+  FOR DELETE USING (auth.uid() = user_id);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.reimbursement_matches TO authenticated;
+GRANT ALL ON public.reimbursement_matches TO service_role;

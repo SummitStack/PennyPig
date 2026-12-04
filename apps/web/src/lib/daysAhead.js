@@ -12,6 +12,7 @@
  * a card aren't new money), and accounts off the budget.
  */
 import { dayKeyOf, daysBetween } from './statDates'
+import { incomePart } from './reimbursements'
 
 const LAST_N = 10
 
@@ -19,6 +20,8 @@ function counts(txn, { accountsById, payCats, transferCats }) {
   const acct = accountsById[txn.accountId]
   if (!acct || acct.onBudget === false) return false
   if (txn.transferAccountId) return false
+  // Money fronted for someone else, and its payback, aren't your spending or income.
+  if (txn.reimbursable) return false
   if (txn.categoryId && (payCats.has(txn.categoryId) || transferCats.has(txn.categoryId))) return false
   const amt = Number(txn.amount) || 0
   if (amt === 0) return false
@@ -42,7 +45,11 @@ export function daysAhead({ transactions, accounts, categories, today, months = 
 
   const rows = (transactions || [])
     .filter((t) => counts(t, ctx))
-    .map((t) => ({ key: dayKeyOf(t.date), amount: Number(t.amount) || 0 }))
+    .map((t) => {
+      const amt = Number(t.amount) || 0
+      return { key: dayKeyOf(t.date), amount: amt < 0 ? -incomePart(t) : amt }
+    })
+    .filter((r) => r.amount !== 0)
     .filter((r) => !today || r.key <= today)
     // Same day: money in before money out.
     .sort((a, b) => a.key.localeCompare(b.key) || a.amount - b.amount)

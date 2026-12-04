@@ -6,6 +6,7 @@
  * Carryover = max(0, prior Available)
  * Cash overspend (negative Available at month end) reduces next month's RTA.
  * RTA(month) = incomeInflows(month) + max(0, priorRTA) - priorCashOverspend - assigned(month)
+ *              - reimbursable spending still owed at the end of the month
  */
 
 import { getLeafCategories } from './categories'
@@ -15,6 +16,7 @@ import {
   monthKeyFromDate,
   shiftMonth,
 } from './money'
+import { incomePart, owedAt } from './reimbursements'
 
 function categoryById(categories) {
   return Object.fromEntries(categories.map((c) => [c.id, c]))
@@ -187,8 +189,8 @@ export function incomeActivityForCategory({
     const key = incomeMonthKey(txn)
     if (key !== month) continue
     if (txn.categoryId !== categoryId) continue
-    const amt = Number(txn.amount) || 0
-    if (amt < 0) total += -amt
+    // The part of a deposit that paid back reimbursable spending isn't income.
+    total += incomePart(txn)
   }
   return total
 }
@@ -227,6 +229,7 @@ function monthLedger({ month, transactions, splitsByTxn, leafIds, links }) {
   const activity = {}
   const cardSpend = {} // leafId -> { accountId: amount }
   const payments = {} // payCatId -> amount
+  const reimbMoved = {} // payCatId -> reimbursable card spending covered from Ready to assign
   const { payCatByAccount, accountByPayCat } = links
   const add = (obj, k, v) => {
     obj[k] = (obj[k] || 0) + v
@@ -239,6 +242,16 @@ function monthLedger({ month, transactions, splitsByTxn, leafIds, links }) {
   }
 
   for (const txn of transactions) {
+    // Reimbursable spending on a card: no category pays for it, but the card
+    // still has to be paid, so it goes straight to the payment category. Ready
+    // to assign covers it until the money comes back (see owedAt).
+    if (txn.reimbursable) {
+      if (txn.cleared === false || monthKeyFromDate(txn.date) !== month) continue
+      const payCat = payCatByAccount[txn.accountId]
+      const value = Number(txn.amount) || 0
+      if (payCat && value > 0) add(reimbMoved, payCat, value)
+      continue
+    }
     if (txn.excludeFromBudget) continue
     if (txn.cleared === false) continue
     if (monthKeyFromDate(txn.date) !== month) continue
@@ -266,7 +279,7 @@ function monthLedger({ month, transactions, splitsByTxn, leafIds, links }) {
       }
     }
   }
-  return { activity, cardSpend, payments }
+  return { activity, cardSpend, payments, reimbMoved }
 }
 
 /**
@@ -319,7 +332,7 @@ export function computeAvailability({
     creditOverspend[month] = {}
     let monthOverspend = 0
     const prev = shiftMonth(month, -1)
-    const { activity, cardSpend, payments } = monthLedger({
+    const { activity, cardSpend, payments, reimbMoved } = monthLedger({
       month,
       transactions,
       splitsByTxn,
@@ -366,7 +379,10 @@ export function computeAvailability({
       const assigned = leafAssigned(budgetsByMonth, leaf.id, month)
       // Money in from funded spending counts against activity; payments out add.
       const net = round(
-        Number(activity[leaf.id] || 0) + Number(payments[leaf.id] || 0) - Number(moved[leaf.id] || 0)
+        Number(activity[leaf.id] || 0) +
+          Number(payments[leaf.id] || 0) -
+          Number(moved[leaf.id] || 0) -
+          Number(reimbMoved[leaf.id] || 0)
       )
       const avail = round(carry + assigned - net)
       carryover[month][leaf.id] = carry
@@ -404,9 +420,9 @@ export function incomeForMonth(transactions, categories, month, { fromMonth = nu
     const key = incomeMonthKey(txn)
     if (key !== month) continue
     if (!incomeIds.has(txn.categoryId)) continue
-    const amt = Number(txn.amount) || 0
-    // Inflows are negative; contribute positive dollars to RTA
-    if (amt < 0) income += -amt
+    // Inflows are negative; contribute positive dollars to RTA. A reimbursement
+    // inside a deposit is left out here and comes back through owedAt.
+    income += incomePart(txn)
   }
   return income
 }
@@ -453,11 +469,14 @@ export function computeReadyToAssign({
       cur === start ? 0 : Number(overspend[shiftMonth(cur, -1)] || 0)
     // Leftover positive RTA carries; negative is clamped after overspend hit
     rta = Math.max(0, rta) + (cur === start ? opening : 0) + income - priorOverspend - assigned
-    if (cur === month) return rta
+    if (cur === month) break
     cur = shiftMonth(cur, 1)
-    if (cur > month) return rta
+    if (cur > month) break
   }
-  return rta
+  // Reimbursable spending left your accounts without coming out of a category,
+  // so what's still owed at the end of the month isn't there to assign. Paid
+  // back, it's available again. Not carried month to month: it's a balance.
+  return rta - owedAt(transactions, month, { fromMonth: startMonth })
 }
 
 function addMonthsToDate(dateStr, months) {

@@ -13,6 +13,7 @@ import { linkedPlaidAccounts, syncAllLinked } from '../lib/plaidSyncClient'
 import { FREQUENCIES, advanceDate } from '../lib/recurring'
 import { useRecurringStore } from '../store/recurringStore'
 import RecurringPanel, { formatShortDate } from '../components/Transactions/RecurringPanel'
+import ReimbursementsPanel from '../components/Transactions/ReimbursementsPanel'
 
 function Field({ id, label, className = '', children }) {
   return (
@@ -464,6 +465,8 @@ export default function TransactionsPage() {
             canRepeat={recurringAvailable}
           />
         )}
+
+        <ReimbursementsPanel />
 
         <RecurringPanel />
 

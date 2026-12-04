@@ -71,6 +71,8 @@ import {
   Hourglass,
   Store,
   Users,
+  Briefcase,
+  HandCoins,
 } from 'lucide-react'
 
 /*
@@ -153,6 +155,8 @@ const ICONS = {
   upload_file: FileUp,
   visibility: Eye,
   visibility_off: EyeOff,
+  work: Briefcase,
+  reimburse: HandCoins,
 }
 
 /** `filled` now means a slightly heavier stroke (active nav item, locked row). */

@@ -76,3 +76,10 @@ Applied to project `fnlejvzgcrnwcsxelnqz` via Supabase MCP.
 - Apply before deploying the code that saves `investment`, or linking a bank
   with an investment account fails the constraint
 - Plaid investment accounts saved as `other` move to `investment` on next sync
+
+## 20261204_reimbursements.sql
+- `transactions.reimbursable` and `transactions.reimburse_from`: spending you expect back
+- `reimbursement_matches`: which deposit paid back which reimbursable spending, and how much
+  (one deposit can cover several expenses; one expense can be paid back in parts)
+- Row-level security: own rows only, and both transactions must be yours
+- Apply before merging; the app hides reimbursements until it's applied
