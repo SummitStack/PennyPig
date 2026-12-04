@@ -17,6 +17,13 @@ import {
   suggestLeafCategoryId,
 } from '../lib/categorySuggest'
 import { excludedFromBudget, isTrackingOnly } from '../lib/trackingAccounts'
+import {
+  applyReimbursements,
+  canBeReimbursable,
+  canBeReimbursement,
+  mapMatchRow,
+  validateMatch,
+} from '../lib/reimbursements'
 
 function isPureTransfer(txn) {
   return txn.transferAccountId && !txn.categoryId && !txn.isSplit
@@ -133,7 +140,12 @@ function mapTransaction(row, accountsById, categoriesById, splits = []) {
     transferTransactionId: row.transfer_transaction_id || null,
     isSplit: Boolean(row.is_split) || enrichedSplits.length > 0,
     excludeFromBudget: excludedFromBudget(row, account),
+    // The user's own "not in budget" choice; excludeFromBudget also covers
+    // reimbursable spending and deposits that pay it back (applyReimbursements).
+    excludeFromBudgetBase: excludedFromBudget(row, account),
     inTrackingAccount: isTrackingOnly(account),
+    reimbursable: Boolean(row.reimbursable),
+    reimburseFrom: row.reimburse_from || '',
     forNextMonth: Boolean(row.for_next_month),
     splits: enrichedSplits,
   }
@@ -236,8 +248,34 @@ async function syncManualAccountBalance(get, set, accountId, delta) {
   }
 }
 
-export const useTransactionStore = create((set, get) => ({
+/**
+ * Every change to transactions or reimbursement matches goes through
+ * applyReimbursements, so what's owed and what counts toward the budget never
+ * go stale.
+ */
+function withReimbursements(rawSet) {
+  return (partial, replace) =>
+    rawSet((state) => {
+      const next = typeof partial === 'function' ? partial(state) : partial
+      if (!next || (!('transactions' in next) && !('reimbursementMatches' in next))) return next
+      return {
+        ...next,
+        transactions: applyReimbursements(
+          next.transactions ?? state.transactions,
+          next.reimbursementMatches ?? state.reimbursementMatches ?? []
+        ),
+      }
+    }, replace)
+}
+
+export const useTransactionStore = create((rawSet, get) => {
+  const set = withReimbursements(rawSet)
+  return {
   transactions: [],
+  // Links between reimbursable spending and the deposits that paid it back.
+  reimbursementMatches: [],
+  // False until the reimbursements migration is on the database.
+  reimbursementsReady: false,
   categories: [],
   accounts: [],
   splits: [],
@@ -306,7 +344,7 @@ export const useTransactionStore = create((set, get) => ({
       let txnQuery = supabase.from('transactions').select('*')
       if (fromDate) txnQuery = txnQuery.gte('date', fromDate)
 
-      const [accountsRes, categoriesRes, transactionsRes, rulesRes, splitsRes, catRulesRes] =
+      const [accountsRes, categoriesRes, transactionsRes, rulesRes, splitsRes, catRulesRes, matchesRes] =
         await Promise.all([
           supabase.from('accounts').select('*').order('created_at', { ascending: true }),
           supabase
@@ -318,6 +356,8 @@ export const useTransactionStore = create((set, get) => ({
           supabase.from('payee_rename_rules').select('*').order('rename_to'),
           supabase.from('transaction_splits').select('*'),
           supabase.from('payee_category_rules').select('*'),
+          // Fails harmlessly until the reimbursements migration is applied.
+          supabase.from('reimbursement_matches').select('*'),
         ])
 
       if (accountsRes.error) throw accountsRes.error
@@ -379,10 +419,16 @@ export const useTransactionStore = create((set, get) => ({
         )
       }
 
+      const txnRows = transactionsRes.data || []
+      const reimbursementsReady =
+        !matchesRes.error && (txnRows.length === 0 || 'reimbursable' in txnRows[0])
+
       set({
         accounts,
         categories,
         transactions,
+        reimbursementMatches: matchesRes.error ? [] : (matchesRes.data || []).map(mapMatchRow),
+        reimbursementsReady,
         splits,
         categoryRules: (catRulesRes.data || []).map(mapCategoryRule),
         payeeRules: (rulesRes.data || []).map(mapRenameRule),
@@ -1379,6 +1425,10 @@ export const useTransactionStore = create((set, get) => ({
     set((state) => ({
       splits: state.splits.filter((s) => !toDelete.includes(s.transactionId)),
       transactions: state.transactions.filter((t) => !toDelete.includes(t.id)),
+      // The database drops these with the transaction.
+      reimbursementMatches: state.reimbursementMatches.filter(
+        (m) => !toDelete.includes(m.expenseId) && !toDelete.includes(m.inflowId)
+      ),
       selectedIds: state.selectedIds.filter((id) => !toDelete.includes(id)),
     }))
 
@@ -1471,6 +1521,7 @@ export const useTransactionStore = create((set, get) => ({
           ? {
               ...t,
               excludeFromBudget: exclude,
+              excludeFromBudgetBase: exclude,
               ...(exclude ? { categoryId: null, category: 'Uncategorized', categoryEmoji: '' } : {}),
             }
           : t
@@ -1510,6 +1561,135 @@ export const useTransactionStore = create((set, get) => ({
         }
         return t
       }),
+    }))
+    return { success: true }
+  },
+
+  /**
+   * Mark spending as reimbursable (money you expect back), or not. Marking it
+   * is reviewing it, so posted rows are cleared too. Unmarking unlinks any
+   * deposits that paid it back.
+   */
+  setReimbursable: async (ids, on = true, { from } = {}) => {
+    if (!supabase) return { success: false, error: 'Supabase not configured' }
+    const list = Array.isArray(ids) ? ids : [ids]
+    const byId = new Map(get().transactions.map((t) => [t.id, t]))
+    const eligible = list.filter((id) => !on || canBeReimbursable(byId.get(id)))
+    if (eligible.length === 0) {
+      return { success: false, error: 'Only spending in a budgeted account can be reimbursable.', count: 0 }
+    }
+    const now = new Date().toISOString()
+    const cleanFrom = from === undefined ? undefined : String(from || '').trim().slice(0, 80)
+    const patch = { reimbursable: on, updated_at: now }
+    if (cleanFrom !== undefined) patch.reimburse_from = cleanFrom || null
+    const postedIds = eligible.filter((id) => byId.get(id)?.status !== 'pending')
+
+    if (!on) {
+      const { error: unlinkError } = await supabase
+        .from('reimbursement_matches')
+        .delete()
+        .in('expense_id', eligible)
+      if (unlinkError) return { success: false, error: unlinkError.message }
+    }
+    const { error } = await supabase.from('transactions').update(patch).in('id', eligible)
+    if (error) return { success: false, error: error.message }
+    if (on && postedIds.length) {
+      await supabase.from('transactions').update({ cleared: true, updated_at: now }).in('id', postedIds)
+    }
+
+    const idSet = new Set(eligible)
+    const postedSet = new Set(postedIds)
+    set((state) => ({
+      transactions: state.transactions.map((t) =>
+        idSet.has(t.id)
+          ? {
+              ...t,
+              reimbursable: on,
+              ...(cleanFrom !== undefined ? { reimburseFrom: cleanFrom } : {}),
+              ...(on && postedSet.has(t.id) ? { cleared: true } : {}),
+            }
+          : t
+      ),
+      reimbursementMatches: on
+        ? state.reimbursementMatches
+        : state.reimbursementMatches.filter((m) => !idSet.has(m.expenseId)),
+    }))
+    return { success: true, count: eligible.length }
+  },
+
+  /** Who pays a reimbursable expense back (an employer, a client, a friend). */
+  setReimburseFrom: async (transactionId, from) => {
+    if (!supabase) return { success: false, error: 'Supabase not configured' }
+    const clean = String(from || '').trim().slice(0, 80)
+    const { error } = await supabase
+      .from('transactions')
+      .update({ reimburse_from: clean || null, updated_at: new Date().toISOString() })
+      .eq('id', transactionId)
+    if (error) return { success: false, error: error.message }
+    set((state) => ({
+      transactions: state.transactions.map((t) =>
+        t.id === transactionId ? { ...t, reimburseFrom: clean } : t
+      ),
+    }))
+    return { success: true }
+  },
+
+  /**
+   * Say which reimbursable spending a deposit pays back. `lines` replaces what
+   * this deposit was matched to before: [{ expenseId, amount }]. An empty list
+   * unlinks it. A matched deposit counts as reviewed, so it's cleared.
+   */
+  saveReimbursementMatch: async (inflowId, lines = []) => {
+    if (!supabase) return { success: false, error: 'Supabase not configured' }
+    const state = get()
+    const inflow = state.transactions.find((t) => t.id === inflowId)
+    if (!canBeReimbursement(inflow)) return { success: false, error: 'Only money coming in can pay back an expense.' }
+    const clean = (lines || [])
+      .map((l) => ({ expenseId: l.expenseId, amount: Math.round((Number(l.amount) || 0) * 100) / 100 }))
+      .filter((l) => l.amount > 0)
+    const problem = validateMatch(inflow, clean, state.transactions)
+    if (problem) return { success: false, error: problem }
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return { success: false, error: 'Not signed in' }
+
+    const { error: delError } = await supabase
+      .from('reimbursement_matches')
+      .delete()
+      .eq('inflow_id', inflowId)
+    if (delError) return { success: false, error: delError.message }
+
+    let inserted = []
+    if (clean.length) {
+      const { data, error } = await supabase
+        .from('reimbursement_matches')
+        .insert(
+          clean.map((l) => ({
+            user_id: user.id,
+            expense_id: l.expenseId,
+            inflow_id: inflowId,
+            amount: l.amount,
+          }))
+        )
+        .select('*')
+      if (error) return { success: false, error: error.message }
+      inserted = (data || []).map(mapMatchRow)
+      if (inflow.cleared === false && inflow.status !== 'pending') {
+        await supabase
+          .from('transactions')
+          .update({ cleared: true, updated_at: new Date().toISOString() })
+          .eq('id', inflowId)
+      }
+    }
+
+    set((s) => ({
+      reimbursementMatches: [...s.reimbursementMatches.filter((m) => m.inflowId !== inflowId), ...inserted],
+      transactions:
+        clean.length && inflow.status !== 'pending'
+          ? s.transactions.map((t) => (t.id === inflowId ? { ...t, cleared: true } : t))
+          : s.transactions,
     }))
     return { success: true }
   },
@@ -1665,4 +1845,5 @@ export const useTransactionStore = create((set, get) => ({
         return new Date(b.date) - new Date(a.date)
       })
   },
-}))
+}
+})

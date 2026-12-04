@@ -414,12 +414,61 @@ async function saveTransactions(
     }
   })
 
-  const { error } = await supabase
+  const { data: savedRows, error } = await supabase
     .from('transactions')
     .upsert(rows, { onConflict: 'plaid_transaction_id' })
+    .select('id, plaid_transaction_id')
 
   if (error) throw new Error(error.message)
+
+  await carryReimbursements(supabase, userId, pendingIdFor, savedRows || [])
   return rows.length
+}
+
+/**
+ * A pending charge that posts comes back as a new row, and the pending row is
+ * removed. Move what the user said about the pending one (reimbursable, who
+ * owes it, deposits matched to it) onto the posted one. Before the
+ * reimbursements migration this finds nothing and does nothing.
+ */
+async function carryReimbursements(
+  supabase: SupabaseClient,
+  userId: string,
+  pendingIdFor: Map<string, string>,
+  savedRows: Array<{ id: string; plaid_transaction_id: string }>
+) {
+  if (pendingIdFor.size === 0 || savedRows.length === 0) return
+  const pendingPlaidIds = Array.from(new Set(Array.from(pendingIdFor.values())))
+  const { data: pendingRows, error } = await supabase
+    .from('transactions')
+    .select('id, plaid_transaction_id, reimbursable, reimburse_from')
+    .eq('user_id', userId)
+    .in('plaid_transaction_id', pendingPlaidIds)
+  if (error || !pendingRows?.length) return
+  const pendingByPlaid = new Map(pendingRows.map((r: any) => [r.plaid_transaction_id, r]))
+
+  for (const saved of savedRows) {
+    const pendingPlaidId = pendingIdFor.get(saved.plaid_transaction_id)
+    const pending: any = pendingPlaidId ? pendingByPlaid.get(pendingPlaidId) : null
+    if (!pending || pending.id === saved.id) continue
+    if (pending.reimbursable) {
+      await supabase
+        .from('transactions')
+        .update({ reimbursable: true, reimburse_from: pending.reimburse_from ?? null })
+        .eq('id', saved.id)
+        .eq('user_id', userId)
+    }
+    await supabase
+      .from('reimbursement_matches')
+      .update({ expense_id: saved.id })
+      .eq('expense_id', pending.id)
+      .eq('user_id', userId)
+    await supabase
+      .from('reimbursement_matches')
+      .update({ inflow_id: saved.id })
+      .eq('inflow_id', pending.id)
+      .eq('user_id', userId)
+  }
 }
 
 /**

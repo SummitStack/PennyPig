@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useBudgetStore, useReadyToAssign } from '../store/budgetStore'
+import { useBudgetStore, useOwedBack, useReadyToAssign } from '../store/budgetStore'
 import { useAccountStore } from '../store/accountStore'
 import { useTransactionStore } from '../store/transactionStore'
 import { useAuthStore } from '../store/authStore'
@@ -12,6 +12,7 @@ import { monthSpending, incomeForMonth } from '../lib/budgetMath'
 import { currentMonthKey, formatMonthLabel, money } from '../lib/money'
 import { accountNetContribution, currentNetWorth, netWorthByMonth } from '../lib/reportMath'
 import RecurringPanel from '../components/Transactions/RecurringPanel'
+import ReimbursementsPanel from '../components/Transactions/ReimbursementsPanel'
 import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import ThisWeekCard from '../components/Insights/ThisWeekCard'
 import GoalsCard from '../components/Insights/GoalsCard'
@@ -177,6 +178,7 @@ export default function Dashboard() {
   const getActivityFor = useBudgetStore((state) => state.getActivityFor)
   const getAvailableFor = useBudgetStore((state) => state.getAvailableFor)
   const readyToAssign = useReadyToAssign()
+  const owedBack = useOwedBack()
 
   const isThisMonth = currentMonth === currentMonthKey()
   const monthLabel = formatMonthLabel(currentMonth, { month: 'long' })
@@ -363,6 +365,11 @@ export default function Dashboard() {
                     ? 'Money waiting for a job.'
                     : 'Every dollar has a job.'}
               </div>
+              {owedBack > 0 && (
+                <div className="mt-0.5 text-label-md text-status-warning" data-testid="rta-owed-note">
+                  {money(owedBack)} held back until you're paid back
+                </div>
+              )}
             </div>
             <span className="inline-flex items-center gap-1 text-body-sm font-medium text-on-surface-variant group-hover:text-on-surface">
               Go to budget
@@ -465,6 +472,7 @@ export default function Dashboard() {
 
           <div className="flex flex-col gap-5">
             <GoalsCard />
+            <ReimbursementsPanel compact />
             <RecurringPanel compact />
             {groupAvailable.length > 0 ? (
               <section className="card p-5 sm:p-6" data-testid="dashboard-held">

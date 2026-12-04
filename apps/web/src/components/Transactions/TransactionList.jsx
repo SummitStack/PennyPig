@@ -8,6 +8,8 @@ import { normalizePayeeKey } from '../../lib/payee'
 import Icon from '../ui/Icon'
 import { usePrefsStore } from '../../store/prefsStore'
 import { canMarkExperience, isExperience, toggleExperienceMark } from '../../lib/experiences'
+import { canBeReimbursable } from '../../lib/reimbursements'
+import { ReimburseButton, ReimburseChip, useReimburseDialogs } from './ReimburseControls'
 
 function formatDate(d) {
   const date = d instanceof Date ? d : new Date(`${String(d).slice(0, 10)}T00:00:00`)
@@ -572,6 +574,7 @@ function TransactionRow({
   onSetSplits,
   onClearSplits,
   onDelete,
+  onReimburse,
 }) {
   const isTransfer = Boolean(txn.transferAccountId)
   const otherAccountName = isTransfer
@@ -620,6 +623,10 @@ function TransactionRow({
         <td className="px-1 py-1.5">
           {isTransfer ? (
             <span className="px-1 text-body-sm text-on-surface-variant">Transfer</span>
+          ) : txn.reimbursable || (txn.excludeFromBudget && txn.reimbursementOf?.length) ? (
+            <div className="px-1">
+              <ReimburseChip txn={txn} onOpen={onReimburse} />
+            </div>
           ) : txn.excludeFromBudget ? (
             <span
               className="px-1 text-body-sm text-on-surface-variant"
@@ -646,6 +653,7 @@ function TransactionRow({
                 onChange={(id) => onCategorize(txn.id, id)}
               />
               <NextMonthToggle txn={txn} onToggle={onSetForNextMonth} />
+              <ReimburseChip txn={txn} onOpen={onReimburse} />
             </div>
           )}
         </td>
@@ -670,6 +678,7 @@ function TransactionRow({
         )}
         <td className="px-2 py-2">
           <div className="flex items-center justify-center gap-0.5">
+            <ReimburseButton txn={txn} onOpen={onReimburse} />
             <ExperienceToggle txn={txn} />
             {!isTransfer && (
               <button
@@ -752,6 +761,7 @@ function TransactionCard({
   onCategorize,
   onToggleCleared,
   onDelete,
+  onReimburse,
 }) {
   const isTransfer = Boolean(txn.transferAccountId)
   const displayPayee = isTransfer
@@ -791,6 +801,10 @@ function TransactionCard({
         <div className="mt-1.5 flex items-center gap-1">
           {isTransfer ? (
             <span className="text-body-sm text-on-surface-variant">Transfer</span>
+          ) : txn.reimbursable || (txn.excludeFromBudget && txn.reimbursementOf?.length) ? (
+            <div className="min-w-0 flex-1">
+              <ReimburseChip txn={txn} onOpen={onReimburse} />
+            </div>
           ) : txn.excludeFromBudget ? (
             <span className="flex-1 text-body-sm text-on-surface-variant">Not in budget</span>
           ) : txn.isSplit ? (
@@ -810,6 +824,7 @@ function TransactionCard({
               }`}
             />
             <NextMonthToggle txn={txn} onToggle={onSetForNextMonth} />
+            <ReimburseChip txn={txn} onOpen={onReimburse} />
             </>
           )}
           {!isTransfer && (
@@ -822,6 +837,7 @@ function TransactionCard({
               <Icon name={txn.cleared ? 'lock' : 'radio_button_unchecked'} className="text-[16px]" />
             </button>
           )}
+          <ReimburseButton txn={txn} compact onOpen={onReimburse} />
           <ExperienceToggle txn={txn} compact />
           <button
             type="button"
@@ -838,7 +854,7 @@ function TransactionCard({
 }
 
 /** Shown when transactions are selected: categorize or clear them all at once. */
-function BulkBar({ count, categories, onCategorize, onClear, onExperience, onDone, busy }) {
+function BulkBar({ count, categories, onCategorize, onClear, onExperience, onReimbursable, onDone, busy }) {
   return (
     <div
       className="sticky top-14 z-20 flex flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-container px-3 py-2 lg:top-0"
@@ -862,6 +878,12 @@ function BulkBar({ count, categories, onCategorize, onClear, onExperience, onDon
         <Icon name="landscape" className="text-[16px]" />
         Experience
       </button>
+      {onReimbursable && (
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onReimbursable} disabled={busy} data-testid="bulk-reimbursable">
+          <Icon name="work" className="text-[16px]" />
+          Reimbursable
+        </button>
+      )}
       <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={onDone} disabled={busy}>
         Deselect
       </button>
@@ -894,6 +916,9 @@ export default function TransactionList() {
   const currentMonth = useBudgetStore((state) => state.currentMonth)
 
   const experienceMarks = useExperienceMarks()
+  const reimbursementsReady = useTransactionStore((state) => state.reimbursementsReady)
+  const setReimbursable = useTransactionStore((state) => state.setReimbursable)
+  const { openFor: openReimburse, dialogs: reimburseDialogs } = useReimburseDialogs()
   const [splitOpenId, setSplitOpenId] = useState(null)
   const [sortKey, setSortKey] = useState(null)
   const [sortDir, setSortDir] = useState('desc')
@@ -1100,8 +1125,34 @@ export default function TransactionList() {
     setSelectedIds([])
   }
 
+  // Mark every selected piece of spending as reimbursable; if all already are, unmark them.
+  async function bulkReimbursable() {
+    const picked = selectedTxns.filter((t) => t.reimbursable || canBeReimbursable(t))
+    if (picked.length === 0) {
+      setBulkNote('Only spending in a budgeted account can be reimbursable.')
+      return
+    }
+    const allOn = picked.every((t) => t.reimbursable)
+    setBulkBusy(true)
+    const result = await setReimbursable(
+      picked.map((t) => t.id),
+      !allOn
+    )
+    setBulkBusy(false)
+    if (!result?.success) {
+      setBulkNote(result?.error || 'Could not save.')
+      return
+    }
+    setBulkNote(
+      `${allOn ? 'Unmarked' : 'Marked'} ${result.count} as reimbursable` +
+        (allOn ? '.' : '. They stay out of your categories until paid back.')
+    )
+    setSelectedIds([])
+  }
+
   return (
     <div>
+      {reimburseDialogs}
       {selectedIds.length > 0 && (
         <BulkBar
           count={selectedIds.length}
@@ -1109,6 +1160,7 @@ export default function TransactionList() {
           onCategorize={bulkCategorize}
           onClear={bulkClear}
           onExperience={bulkExperience}
+          onReimbursable={reimbursementsReady ? bulkReimbursable : null}
           onDone={() => setSelectedIds([])}
           busy={bulkBusy}
         />
@@ -1156,6 +1208,7 @@ export default function TransactionList() {
             onCategorize={handleCategorize}
             onToggleCleared={toggleCleared}
             onDelete={handleDelete}
+            onReimburse={openReimburse}
           />
         ))}
       </ul>
@@ -1218,6 +1271,7 @@ export default function TransactionList() {
                 onSetSplits={setSplits}
                 onClearSplits={clearSplits}
                 onDelete={handleDelete}
+                onReimburse={openReimburse}
               />
             )
           })}

@@ -14,6 +14,7 @@ import {
   underfundedAmount,
 } from '../lib/budgetMath'
 import { gigIncomeForMonth } from '../lib/gigIncome'
+import { owedAt } from '../lib/reimbursements'
 
 function mapTargetExtras(row) {
   return {
@@ -653,6 +654,17 @@ export const useBudgetStore = create((set, get) => ({
  * getReadyToAssign function alone never re-rendered, so the number went stale
  * after assigning money until a page reload.
  */
+/** Reimbursable spending still owed back at the end of the month on screen; Ready to assign already has it taken out. */
+export function useOwedBack() {
+  const currentMonth = useBudgetStore((s) => s.currentMonth)
+  const startMonth = useBudgetStore((s) => s.budgetStartMonth)
+  const transactions = useTransactionStore((s) => s.transactions)
+  return useMemo(
+    () => owedAt(transactions, currentMonth, { fromMonth: startMonth }),
+    [transactions, currentMonth, startMonth]
+  )
+}
+
 export function useReadyToAssign() {
   const budgets = useBudgetStore((s) => s.budgets)
   const currentMonth = useBudgetStore((s) => s.currentMonth)
