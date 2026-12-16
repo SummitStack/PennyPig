@@ -6,6 +6,7 @@ import { currentMonthKey, earliestMonth, formatMonthLabel, money, todayLocal } f
 import { startIsBeyondPlaid, startMonthChoices } from '../../lib/startDate'
 import { ModalBackdrop, modalPanel } from '../ui/Modal'
 import Icon from '../ui/Icon'
+import { openingMonth } from '../../lib/txnKinds'
 
 function firstOfMonth(month) {
   return new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -131,7 +132,7 @@ export function StartModal({ initial, onClose, onSaved, intro = null }) {
  * back to the oldest imported transaction counts, and months nobody budgeted
  * show up as overspending that eats Ready to Assign.
  */
-export default function BudgetStartPanel() {
+export default function BudgetStartPanel({ onGoToMonth = null }) {
   const startMonth = useBudgetStore((s) => s.budgetStartMonth)
   const viewing = useBudgetStore((s) => s.currentMonth)
   const transactions = useTransactionStore((s) => s.transactions)
@@ -139,8 +140,17 @@ export default function BudgetStartPanel() {
   const thisMonth = currentMonthKey()
   const hasOldHistory = transactions.length > 0 && earliestMonth(transactions) < thisMonth
 
+  const monthZero = startMonth ? openingMonth(startMonth) : null
   let body = null
-  if (startMonth && viewing < startMonth) {
+  let jump = null
+  if (startMonth && viewing === monthZero) {
+    body = (
+      <p className="text-body-sm text-on-surface-variant">
+        Month 0, before your {firstOfMonth(startMonth)} start. Assign what your accounts held that day; it isn't income.
+      </p>
+    )
+    jump = { month: startMonth, label: `Go to ${formatMonthLabel(startMonth)}` }
+  } else if (startMonth && viewing < startMonth) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
         This month is before your start date, {firstOfMonth(startMonth)}, so nothing here counts.
@@ -149,9 +159,10 @@ export default function BudgetStartPanel() {
   } else if (startMonth) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
-        Starts {firstOfMonth(startMonth)}. Older transactions are ignored.
+        Starts {firstOfMonth(startMonth)}. Older transactions are ignored, and what your accounts held then is in Starting balances.
       </p>
     )
+    jump = { month: monthZero, label: 'Starting balances' }
   } else if (hasOldHistory) {
     body = (
       <p className="text-body-sm text-on-surface">
@@ -173,14 +184,26 @@ export default function BudgetStartPanel() {
         <Icon name="flag" className="mt-0.5 text-[18px] text-on-surface-variant" />
         {body}
       </div>
-      <button
-        type="button"
-        className={`btn btn-sm shrink-0 ${startMonth ? 'btn-ghost' : 'btn-primary'}`}
-        onClick={() => setOpen(true)}
-        data-testid="budget-start-open"
-      >
-        {startMonth ? 'Change' : 'Pick a start date'}
-      </button>
+      <div className="flex shrink-0 items-center gap-1">
+        {jump && onGoToMonth && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onGoToMonth(jump.month)}
+            data-testid="budget-start-jump"
+          >
+            {jump.label}
+          </button>
+        )}
+        <button
+          type="button"
+          className={`btn btn-sm ${startMonth ? 'btn-ghost' : 'btn-primary'}`}
+          onClick={() => setOpen(true)}
+          data-testid="budget-start-open"
+        >
+          {startMonth ? 'Change' : 'Pick a start date'}
+        </button>
+      </div>
       {open && <StartModal initial={startMonth || thisMonth} onClose={() => setOpen(false)} />}
     </div>
   )

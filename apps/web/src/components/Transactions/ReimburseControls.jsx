@@ -32,18 +32,21 @@ export function useReimburseSources() {
 }
 
 /** The label in the Category column for reimbursable spending or a payback deposit. */
-export function ReimburseChip({ txn, onOpen }) {
+export function ReimburseChip({ txn, onOpen, compact = false }) {
   if (txn.reimbursable) {
     const paid = txn.owed <= 0.004
     const partial = !paid && txn.reimbursed > 0
     const tone = paid
       ? 'border-primary/40 bg-primary/10 text-primary'
       : 'border-status-warning/40 bg-status-warning/10 text-on-surface'
+    // Beside a category picker there's room only for what's still owed.
     const label = paid
       ? 'Paid back'
-      : partial
-        ? `${money(txn.reimbursed)} of ${money(txn.amount)} back`
-        : `Reimbursable · ${money(txn.owed)} owed`
+      : compact
+        ? `${money(txn.owed)} owed`
+        : partial
+          ? `${money(txn.reimbursed)} of ${money(txn.amount)} back`
+          : `Reimbursable · ${money(txn.owed)} owed`
     return (
       <button
         type="button"
@@ -51,14 +54,14 @@ export function ReimburseChip({ txn, onOpen }) {
           e.stopPropagation()
           onOpen(txn)
         }}
-        className={`flex min-w-0 max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-label-sm font-medium ${tone}`}
-        title={txn.reimburseFrom ? `Owed by ${txn.reimburseFrom}` : 'Spending you expect back. Click to edit.'}
+        className={`flex min-w-0 max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-label-sm font-medium ${compact ? 'shrink-0' : ''} ${tone}`}
+        title={txn.reimburseFrom ? `Reimbursable, owed by ${txn.reimburseFrom}` : 'Reimbursable: spending you expect back. Click to edit.'}
         data-testid="reimbursable-chip"
       >
         <Icon name={paid ? 'check_circle' : 'work'} className="text-[13px]" />
         <span className="truncate">
           {label}
-          {txn.reimburseFrom ? ` · ${txn.reimburseFrom}` : ''}
+          {txn.reimburseFrom && !compact ? ` · ${txn.reimburseFrom}` : ''}
         </span>
       </button>
     )
@@ -189,7 +192,9 @@ export function ReimbursableDialog({ txnId, onClose, onOpenInflow }) {
       onClose={onClose}
     >
       <p className="text-body-sm text-on-surface-variant">
-        Kept out of your categories and spending. Until it's paid back, it comes out of Ready to assign.
+        {txn.categoryId
+          ? `Left out of income and spending reports. It shows in ${txn.category || 'its category'} until it's paid back, and the payback covers it there.`
+          : "Left out of income and spending reports. Give it a category like Work Expenses or Kids and the payback covers it there. Without one, it comes out of Ready to assign until it's paid back."}
       </p>
       <form onSubmit={save} className="mt-3 space-y-3">
         <div>

@@ -5,6 +5,7 @@
 import { getLeafCategories } from './categories'
 import { monthKeyFromDate, shiftMonth } from './money'
 import { computeAvailability } from './budgetMath'
+import { isStartingBalance } from './txnKinds'
 
 function isPureTransfer(txn) {
   return txn.transferAccountId && !txn.categoryId && !txn.isSplit
@@ -13,7 +14,7 @@ function isPureTransfer(txn) {
 export function uncategorizedInMonth(transactions, month) {
   return (transactions || []).filter((t) => {
     if (isPureTransfer(t)) return false
-    if (t.excludeFromBudget) return false
+    if (t.excludeFromBudget || isStartingBalance(t)) return false
     if (monthKeyFromDate(t.date) !== month) return false
     if (t.isSplit) return (t.splits || []).some((s) => !s.categoryId)
     return !t.categoryId

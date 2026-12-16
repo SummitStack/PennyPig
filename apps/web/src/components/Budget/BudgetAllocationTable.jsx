@@ -30,6 +30,7 @@ import ActivityDetailModal from './ActivityDetailModal'
 import Icon from '../ui/Icon'
 import { listActivityLines } from '../../lib/budgetMath'
 import { formatMonthLabel, money } from '../../lib/money'
+import { openingMonth } from '../../lib/txnKinds'
 
 function statusText(available) {
   if (available < 0) return 'text-status-error'
@@ -488,6 +489,9 @@ export default function BudgetAllocationTable() {
   const expandedGroups = useBudgetStore((state) => state.expandedGroups)
   const toggleGroup = useBudgetStore((state) => state.toggleGroup)
   const currentMonth = useBudgetStore((state) => state.currentMonth)
+  const budgetStartMonth = useBudgetStore((state) => state.budgetStartMonth)
+  // Month 0 has no month before it to copy from.
+  const isMonthZero = Boolean(budgetStartMonth) && currentMonth === openingMonth(budgetStartMonth)
 
   const [manageMode, setManageMode] = useState(false)
   const [draftCategories, setDraftCategories] = useState(null)
@@ -935,14 +939,16 @@ export default function BudgetAllocationTable() {
 
       {!manageMode && (
         <div className="mb-2 flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={handleCopyLastMonth}
-            disabled={toolbarBusy}
-            className="btn btn-secondary btn-sm"
-          >
-            Copy last month
-          </button>
+          {!isMonthZero && (
+            <button
+              type="button"
+              onClick={handleCopyLastMonth}
+              disabled={toolbarBusy}
+              className="btn btn-secondary btn-sm"
+            >
+              Copy last month
+            </button>
+          )}
           <button
             type="button"
             onClick={handleAutoAssign}

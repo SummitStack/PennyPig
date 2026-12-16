@@ -4,6 +4,7 @@
  * plan doesn't cover stays in Ready to assign.
  */
 import { incomeMonthKey } from './budgetMath'
+import { isStartingBalance } from './txnKinds'
 
 /** Income deposits in `month` that the plan hasn't been applied to yet, oldest first. */
 export function newPaychecks({ transactions, categories, month, appliedIds = [], minAmount = 0 }) {
@@ -15,6 +16,7 @@ export function newPaychecks({ transactions, categories, month, appliedIds = [],
         income.has(t.categoryId) &&
         Number(t.amount) < 0 &&
         !t.excludeFromBudget &&
+        !isStartingBalance(t) &&
         t.cleared !== false &&
         !done.has(t.id) &&
         incomeMonthKey(t) === month &&

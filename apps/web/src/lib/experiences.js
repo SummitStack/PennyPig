@@ -12,6 +12,7 @@
 import { getLeafCategories } from './categories'
 import { dayKeyOf, daysBetween } from './statDates'
 import { shiftMonth } from './money'
+import { offReport } from './txnKinds'
 
 const EXPERIENCE_RE =
   /\b(travel|trips?|vacation|holiday|flights?|hotels?|lodging|camping|adventures?|experiences?|concerts?|shows?|events?|tickets?|movies?|theat(er|re)|museums?|festivals?|outdoors?|hiking|climbing|ski(ing)?|golf|lessons?|classes|hobbies|hobby|fun|entertainment|recreation|date night|going out)\b/i
@@ -45,7 +46,7 @@ export function toggleExperienceMark(txn, { categoryIds = [], txnMarks = {} } = 
 }
 
 function spendingOf(t) {
-  if (t.excludeFromBudget || t.cleared === false || t.transferAccountId) return 0
+  if (t.excludeFromBudget || offReport(t) || t.cleared === false || t.transferAccountId) return 0
   const amt = Number(t.amount) || 0
   return amt > 0 ? amt : 0
 }

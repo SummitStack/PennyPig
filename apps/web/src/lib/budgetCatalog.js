@@ -12,27 +12,35 @@ export const BUDGET_PARENT_OPTIONS = [
 
 /** parent name → default groups (empty = categories hang directly under parent) */
 export const DEFAULT_GROUPS_BY_PARENT = {
-  Needs: ['Living', 'Transportation', 'Subscriptions'],
-  Wants: ['Food & Dining', 'Entertainment', 'Shopping'],
+  Needs: ['Home', 'Utilities', 'Transportation', 'Subscriptions', 'Personal', 'Kids', 'Pets'],
+  Wants: ['Food & Dining', 'Entertainment', 'Shopping', 'Giving'],
   'Savings Goals': [],
-  Other: ['Credit Card Payments'],
+  Other: ['Work', 'Taxes & Fees', 'Credit Card Payments'],
 }
 
 /** group (or parent for savings) → default leaf category names */
 export const DEFAULT_LEAVES_BY_GROUP = {
-  Living: ['Rent & Housing', 'Utilities', 'Internet'],
-  Transportation: ['Gas', 'Transit'],
+  Home: ['Rent & Mortgage', 'Home Repairs', 'Home Insurance'],
+  Utilities: ['Electric', 'Water', 'Natural Gas', 'Internet', 'Cell Phone'],
+  Transportation: ['Gas', 'Car Payment', 'Car Repairs', 'Car Insurance', 'Parking & Tolls', 'Transit', 'Rideshare'],
   Subscriptions: ['Streaming', 'Software'],
-  'Food & Dining': ['Groceries', 'Dining', 'Coffee'],
-  Entertainment: ['Movies & Events', 'Games'],
-  Shopping: ['Clothes', 'Household'],
+  Personal: ['Medical', 'Prescriptions', 'Dental & Vision', 'Health Insurance', 'Gym', 'Hair & Grooming', 'Personal Care', 'Life Insurance'],
+  Kids: ['Childcare', 'School & Tuition', 'Activities & Sports', 'Kids Clothes', 'Kids Medical', 'Allowance', 'Toys & Gifts'],
+  Pets: ['Pet Food', 'Vet', 'Pet Supplies'],
+  'Food & Dining': ['Groceries', 'Dining', 'Coffee', 'Takeout & Delivery', 'Alcohol & Bars'],
+  Entertainment: ['Movies & Events', 'Games', 'Hobbies', 'Books & Music'],
+  Shopping: ['Clothes', 'Household', 'Electronics'],
+  Giving: ['Gifts', 'Charity', 'Holidays'],
+  Work: ['Work Expenses'],
+  'Taxes & Fees': ['Taxes', 'Bank Fees'],
   'Credit Card Payments': [],
-  'Savings Goals': ['Emergency Fund', 'Vacation'],
+  'Savings Goals': ['Emergency Fund', 'Vacation', 'Investing', 'Next Car'],
 }
 
 export const DEFAULT_INCOME_CATEGORIES = [
   'Salary',
   'Freelance',
+  'Bonus',
   'Interest',
   'Other Income',
 ]

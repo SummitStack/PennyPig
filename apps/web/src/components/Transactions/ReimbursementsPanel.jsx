@@ -64,7 +64,7 @@ export default function ReimbursementsPanel({ compact = false }) {
           <p className="text-label-md text-on-surface-variant">
             {open.length === 0
               ? 'Everything you marked reimbursable has been paid back.'
-              : `${open.length} waiting to be paid back. It's out of your categories and comes out of Ready to assign until it is.`}
+              : `${open.length} waiting to be paid back. Each payback covers the category its expense sits in; ones with no category come out of Ready to assign until then.`}
           </p>
         </div>
         {open.length > 0 && (

@@ -2,13 +2,17 @@
  * Reimbursable spending: money you put out for someone else (an employer, a
  * client, a friend) that you expect back.
  *
- * - A reimbursable outflow stays out of every category and spending stat. It
- *   still left your account, so Ready to assign is lower by whatever is still
- *   owed. Card spending moves into the card's payment category, the same as
- *   funded card spending, so the card bill is covered.
- * - An inflow matched to reimbursable spending is not income. The matched part
- *   pays the expense back and Ready to assign recovers it. Any unmatched part of
- *   the inflow (say a paycheck that carries an expense refund) stays income.
+ * - With a category (say Work Expenses, or one of the Kids categories), a
+ *   reimbursable outflow is spending in that category, and the deposit that
+ *   pays it back goes back into the same category. Neither shows in reports or
+ *   stats as spending or income.
+ * - With no category, it stays out of every category. It still left your
+ *   account, so Ready to assign is lower by whatever is still owed. Card
+ *   spending moves into the card's payment category, the same as funded card
+ *   spending, so the card bill is covered. Paid back, Ready to assign recovers it.
+ * - Either way, an inflow matched to reimbursable spending is not income. Any
+ *   unmatched part of the inflow (say a paycheck that carries an expense
+ *   refund) stays income.
  *
  * Amounts are signed the Plaid way: positive = outflow, negative = inflow.
  */
@@ -25,6 +29,11 @@ export function canBeReimbursable(txn) {
   if (txn.transferAccountId || txn.isSplit) return false
   if (txn.inTrackingAccount) return false
   return (Number(txn.amount) || 0) > 0
+}
+
+/** Reimbursable spending that sits in a spending category (it offsets there when paid back). */
+export function hasReimburseCategory(txn) {
+  return Boolean(txn?.reimbursable && txn.categoryId && txn.categoryType !== 'income')
 }
 
 /** Can this inflow pay back reimbursable spending? */
@@ -52,7 +61,9 @@ export function mapMatchRow(row) {
  *
  * Expense fields: reimbursable, reimburseFrom, reimbursements [{ inflowId,
  * amount, date, cleared }], reimbursed, owed.
- * Inflow fields: reimbursementOf [{ expenseId, amount }], reimbursedIn.
+ * Inflow fields: reimbursementOf [{ expenseId, amount }], reimbursedIn,
+ * reimbursementCredits [{ categoryId, amount }] for the part going back to a
+ * category. offReport marks rows that reports and stats leave out.
  */
 export function applyReimbursements(transactions, matches = []) {
   const byId = new Map(transactions.map((t) => [t.id, t]))
@@ -89,7 +100,10 @@ export function applyReimbursements(transactions, matches = []) {
       out.owed = round(Math.max(0, amt - reimbursed))
       out.reimbursementOf = []
       out.reimbursedIn = 0
-      out.excludeFromBudget = true
+      out.reimbursementCredits = []
+      out.offReport = true
+      // With a category it's budgeted there; with none it stays out (owedAt).
+      out.excludeFromBudget = hasReimburseCategory(t) ? base : true
       return out
     }
 
@@ -101,8 +115,17 @@ export function applyReimbursements(transactions, matches = []) {
     const reimbursedIn = round(Math.min(-amt, links.reduce((s, l) => s + l.amount, 0)))
     out.reimbursementOf = links
     out.reimbursedIn = links.length ? reimbursedIn : 0
+    const credits = new Map()
+    for (const l of links) {
+      const expense = byId.get(l.expenseId)
+      if (!hasReimburseCategory(expense) || !canBeReimbursable(expense)) continue
+      credits.set(expense.categoryId, round((credits.get(expense.categoryId) || 0) + l.amount))
+    }
+    out.reimbursementCredits = [...credits.entries()].map(([categoryId, amount]) => ({ categoryId, amount }))
     // An inflow that is all reimbursement isn't income and needs no category.
-    out.excludeFromBudget = base || (links.length > 0 && cents(reimbursedIn) >= cents(-amt))
+    const allPayback = links.length > 0 && cents(reimbursedIn) >= cents(-amt)
+    out.excludeFromBudget = base || allPayback
+    out.offReport = allPayback
     return out
   })
 }
@@ -131,6 +154,8 @@ export function owedAt(transactions, month = null, { fromMonth = null } = {}) {
   let total = 0
   for (const t of transactions || []) {
     if (!t.reimbursable || t.cleared === false) continue
+    // With a category, the category carries it, not Ready to assign.
+    if (hasReimburseCategory(t)) continue
     const key = dayKeyOf(t.date)
     if (end && key > end) continue
     if (from && key < from) continue

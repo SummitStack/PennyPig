@@ -484,7 +484,7 @@ export async function recordStartingBalances(
 ): Promise<number> {
   if (accountIds.length === 0) return 0
 
-  const [{ data: accounts }, { data: txns }, { data: categories }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }] = await Promise.all([
     supabase
       .from('accounts')
       .select('id, account_type, balance, on_budget')
@@ -495,17 +495,7 @@ export async function recordStartingBalances(
       .select('account_id, amount, date, payee')
       .eq('user_id', userId)
       .in('account_id', accountIds),
-    supabase
-      .from('categories')
-      .select('id, name, parent_id, type, sort_order')
-      .eq('user_id', userId)
-      .eq('type', 'income'),
   ])
-
-  const incomeCats = (categories || []).map(mapCategoryRow)
-  const incomeLeaves = incomeCats.filter((c) => !incomeCats.some((k) => k.parentId === c.id))
-  const incomeCategoryId =
-    incomeLeaves.find((c) => /other income/i.test(c.name))?.id || incomeLeaves[0]?.id || null
 
   let created = 0
   for (const account of accounts || []) {
@@ -529,7 +519,8 @@ export async function recordStartingBalances(
       merchant: 'Starting balance',
       payee: 'Starting balance',
       description: 'Starting balance',
-      category_id: offBudget || !entry.inflow ? null : incomeCategoryId,
+      // No category: a starting balance is money to assign, not income.
+      category_id: null,
       status: 'posted',
       cleared: true,
       exclude_from_budget: offBudget,

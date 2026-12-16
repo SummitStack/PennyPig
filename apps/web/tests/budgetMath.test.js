@@ -59,7 +59,19 @@ describe('Ready to assign', () => {
     expect(rta).toBe(750)
   })
 
-  it('is zero for months before the start month', () => {
+  it('is zero for months before the starting-balances month', () => {
+    const rta = computeReadyToAssign({
+      categories,
+      transactions,
+      accounts,
+      budgetsByMonth: {},
+      month: '2026-09',
+      startMonth: '2026-11',
+    })
+    expect(rta).toBe(0)
+  })
+
+  it('offers the opening balances in month 0, the month before the start', () => {
     const rta = computeReadyToAssign({
       categories,
       transactions,
@@ -68,7 +80,7 @@ describe('Ready to assign', () => {
       month: '2026-10',
       startMonth: '2026-11',
     })
-    expect(rta).toBe(0)
+    expect(rta).toBe(800)
   })
 })
 
@@ -101,7 +113,8 @@ describe('computeAvailability', () => {
       startMonth: '2026-11',
     })
     expect(available['2026-11'].food).toBe(-100)
-    expect(overspend['2026-10']).toBeUndefined()
+    expect(overspend['2026-10'] ?? 0).toBe(0)
+    expect(overspend['2026-09']).toBeUndefined()
   })
 })
 

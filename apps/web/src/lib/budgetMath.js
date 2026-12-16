@@ -7,6 +7,11 @@
  * Cash overspend (negative Available at month end) reduces next month's RTA.
  * RTA(month) = incomeInflows(month) + max(0, priorRTA) - priorCashOverspend - assigned(month)
  *              - reimbursable spending still owed at the end of the month
+ *              (+ starting balances dated in the month, which are never income)
+ *
+ * With a start month, month 0 is the month before it: Ready to assign there is
+ * what the budget accounts held on the start date, to be assigned before
+ * month 1 begins. Its assignments are saved under budgetKey(month 0).
  */
 
 import { getLeafCategories } from './categories'
@@ -17,6 +22,7 @@ import {
   shiftMonth,
 } from './money'
 import { incomePart, owedAt } from './reimbursements'
+import { budgetKey, isStartingBalance, openingMonth } from './txnKinds'
 
 function categoryById(categories) {
   return Object.fromEntries(categories.map((c) => [c.id, c]))
@@ -44,6 +50,8 @@ export function leafActivity({
 
   let total = 0
   for (const txn of transactions) {
+    // A payback on reimbursable spending filed under this category offsets it.
+    total -= reimbursementCredit(txn, categoryId, month)
     if (txn.excludeFromBudget) continue
     // Cleared = confirmed for budget (category reviewed)
     if (txn.cleared === false) continue
@@ -70,6 +78,20 @@ export function leafActivity({
 }
 
 /**
+ * Dollars of a payback deposit that go back to `categoryId` in `month`: the
+ * part that repays reimbursable spending filed under that category.
+ */
+export function reimbursementCredit(txn, categoryId, month) {
+  const credits = txn?.reimbursementCredits
+  if (!credits || credits.length === 0) return 0
+  if (txn.cleared === false) return 0
+  if (monthKeyFromDate(txn.date) !== month) return 0
+  let total = 0
+  for (const c of credits) if (c.categoryId === categoryId) total += Number(c.amount) || 0
+  return total
+}
+
+/**
  * Real money out in a month: cleared outflows that are not transfers or
  * income, including transactions nobody has categorized yet. Budget
  * "activity" for savings goals counts money you set aside, so it can't be
@@ -81,6 +103,8 @@ export function monthSpending({ transactions, categories, month }) {
   let uncategorized = 0
   for (const txn of transactions) {
     if (txn.excludeFromBudget) continue
+    // Reimbursable spending and starting balances aren't spending.
+    if (txn.offReport || isStartingBalance(txn)) continue
     if (txn.cleared === false) continue
     if (txn.transferAccountId && !txn.categoryId && !txn.isSplit) continue
     if (monthKeyFromDate(txn.date) !== month) continue
@@ -109,6 +133,23 @@ export function listActivityLines({
   const lines = []
 
   for (const txn of transactions) {
+    for (const credit of txn.reimbursementCredits || []) {
+      if (!idSet.has(credit.categoryId)) continue
+      const amt = reimbursementCredit(txn, credit.categoryId, month)
+      if (amt <= 0) continue
+      lines.push({
+        id: `${txn.id}:payback:${credit.categoryId}`,
+        transactionId: txn.id,
+        date: txn.date,
+        payee: txn.payee || txn.merchant || 'Unknown',
+        account: txn.account || '',
+        amount: -amt,
+        categoryId: credit.categoryId,
+        categoryName: byId[credit.categoryId]?.name || 'Paid back',
+        isSplit: false,
+        isPayback: true,
+      })
+    }
     if (txn.excludeFromBudget) continue
     if (txn.cleared === false) continue
     if (txn.transferAccountId && !txn.categoryId && !txn.isSplit) continue
@@ -186,6 +227,7 @@ export function incomeActivityForCategory({
     if (txn.excludeFromBudget) continue
     if (txn.cleared === false) continue
     if (txn.transferAccountId && !txn.categoryId) continue
+    if (isStartingBalance(txn)) continue
     const key = incomeMonthKey(txn)
     if (key !== month) continue
     if (txn.categoryId !== categoryId) continue
@@ -195,8 +237,9 @@ export function incomeActivityForCategory({
   return total
 }
 
-export function leafAssigned(budgetsByMonth, categoryId, month) {
-  return Number(budgetsByMonth[month]?.[categoryId] || 0)
+/** Assigned to a leaf in a month. Month 0 reads its own key (see budgetKey). */
+export function leafAssigned(budgetsByMonth, categoryId, month, startMonth = null) {
+  return Number(budgetsByMonth[budgetKey(month, startMonth)]?.[categoryId] || 0)
 }
 
 /**
@@ -225,7 +268,7 @@ export function cardLinks(categories, accounts) {
  * One pass over a month: expense activity per leaf, spending on each credit
  * card per leaf, and payments into each card's payment category.
  */
-function monthLedger({ month, transactions, splitsByTxn, leafIds, links }) {
+function monthLedger({ month, transactions, splitsByTxn, leafIds, links, fromMonth = null }) {
   const activity = {}
   const cardSpend = {} // leafId -> { accountId: amount }
   const payments = {} // payCatId -> amount
@@ -241,11 +284,20 @@ function monthLedger({ month, transactions, splitsByTxn, leafIds, links }) {
     }
   }
 
+  // Nothing before the start date counts, so month 0 has no activity.
+  if (fromMonth && month < fromMonth) return { activity, cardSpend, payments, reimbMoved }
+
   for (const txn of transactions) {
-    // Reimbursable spending on a card: no category pays for it, but the card
-    // still has to be paid, so it goes straight to the payment category. Ready
-    // to assign covers it until the money comes back (see owedAt).
-    if (txn.reimbursable) {
+    // Paybacks on reimbursable spending that has a category go back to it.
+    for (const credit of txn.reimbursementCredits || []) {
+      const value = reimbursementCredit(txn, credit.categoryId, month)
+      if (value > 0 && leafIds.has(credit.categoryId)) add(activity, credit.categoryId, -value)
+    }
+    // Reimbursable spending with no category on a card: nothing pays for it,
+    // but the card still has to be paid, so it goes straight to the payment
+    // category. Ready to assign covers it until the money comes back (see owedAt).
+    // With a category, it's ordinary spending in that category.
+    if (txn.reimbursable && !txn.categoryId) {
       if (txn.cleared === false || monthKeyFromDate(txn.date) !== month) continue
       const payCat = payCatByAccount[txn.accountId]
       const value = Number(txn.amount) || 0
@@ -308,7 +360,7 @@ export function computeAvailability({
   const leafIds = new Set(leaves.map((l) => l.id))
   const links = cardLinks(categories, accounts)
   const cardModel = Boolean(accounts)
-  const start = startMonth || earliestMonth(transactions)
+  const start = startMonth ? openingMonth(startMonth) : earliestMonth(transactions)
   const available = {}
   const carryover = {}
   const activityOut = {}
@@ -338,6 +390,7 @@ export function computeAvailability({
       splitsByTxn,
       leafIds,
       links,
+      fromMonth: startMonth,
     })
     const moved = {} // payCatId -> funded card spending moved in
 
@@ -350,7 +403,7 @@ export function computeAvailability({
     for (const leaf of leaves) {
       if (links.accountByPayCat[leaf.id]) continue
       const carry = carryFor(leaf.id)
-      const assigned = leafAssigned(budgetsByMonth, leaf.id, month)
+      const assigned = leafAssigned(budgetsByMonth, leaf.id, month, startMonth)
       const spent = Number(activity[leaf.id] || 0)
       const avail = carry + assigned - spent
       carryover[month][leaf.id] = carry
@@ -376,7 +429,7 @@ export function computeAvailability({
     for (const leaf of leaves) {
       if (!links.accountByPayCat[leaf.id]) continue
       const carry = carryFor(leaf.id)
-      const assigned = leafAssigned(budgetsByMonth, leaf.id, month)
+      const assigned = leafAssigned(budgetsByMonth, leaf.id, month, startMonth)
       // Money in from funded spending counts against activity; payments out add.
       const net = round(
         Number(activity[leaf.id] || 0) +
@@ -415,6 +468,8 @@ export function incomeForMonth(transactions, categories, month, { fromMonth = nu
     if (txn.excludeFromBudget) continue
     if (txn.cleared === false) continue
     if (txn.transferAccountId && !txn.categoryId) continue
+    // A starting balance is money to assign, never income (startingFundsForMonth).
+    if (isStartingBalance(txn)) continue
     // Money that arrived before the budget start is already in the opening amount.
     if (fromMonth && monthKeyFromDate(txn.date) < fromMonth) continue
     const key = incomeMonthKey(txn)
@@ -425,6 +480,25 @@ export function incomeForMonth(transactions, categories, month, { fromMonth = nu
     income += incomePart(txn)
   }
   return income
+}
+
+/**
+ * Starting balances dated in `month`: cash an account held before PennyPig
+ * tracked it (a manual account added, or a bank linked after the start date).
+ * It reaches Ready to assign whatever category it carries, and is never income.
+ */
+export function startingFundsForMonth(transactions, month, { fromMonth = null } = {}) {
+  let total = 0
+  for (const txn of transactions || []) {
+    if (!isStartingBalance(txn)) continue
+    if (txn.excludeFromBudget || txn.cleared === false) continue
+    const key = monthKeyFromDate(txn.date)
+    if (fromMonth && key < fromMonth) continue
+    if (key !== month) continue
+    const amt = Number(txn.amount) || 0
+    if (amt < 0) total += -amt
+  }
+  return Math.round(total * 100) / 100
 }
 
 /**
@@ -439,10 +513,10 @@ export function computeReadyToAssign({
   startMonth = null,
   accounts = null,
 }) {
-  const start = startMonth || earliestMonth(transactions)
+  const start = startMonth ? openingMonth(startMonth) : earliestMonth(transactions)
   const leaves = expenseLeaves(categories)
   // With a chosen start month, what the on-budget accounts held on the 1st of
-  // it is the money to assign; older months are left out entirely.
+  // it is the money to assign, in month 0; older months are left out entirely.
   const opening =
     startMonth && accounts ? openingFunds({ accounts, transactions, month: startMonth }).total : 0
   if (month < start) return 0
@@ -460,15 +534,21 @@ export function computeReadyToAssign({
   let rta = 0
   let cur = start
   for (let guard = 0; guard < 240; guard += 1) {
-    const income = incomeForMonth(transactions, categories, cur, { fromMonth: startMonth })
+    // With a start date every starting balance is part of month 0's opening;
+    // without one, each reaches Ready to assign in the month it's dated.
+    const income =
+      incomeForMonth(transactions, categories, cur, { fromMonth: startMonth }) +
+      (startMonth ? 0 : startingFundsForMonth(transactions, cur))
     const assigned = leaves.reduce(
-      (sum, leaf) => sum + leafAssigned(budgetsByMonth, leaf.id, cur),
+      (sum, leaf) => sum + leafAssigned(budgetsByMonth, leaf.id, cur, startMonth),
       0
     )
     const priorOverspend =
       cur === start ? 0 : Number(overspend[shiftMonth(cur, -1)] || 0)
-    // Leftover positive RTA carries; negative is clamped after overspend hit
-    rta = Math.max(0, rta) + (cur === start ? opening : 0) + income - priorOverspend - assigned
+    // Leftover positive RTA carries; negative is clamped after overspend hit.
+    // Month 0 hands everything on, a negative opening included, as before it existed.
+    const carried = startMonth && cur === startMonth ? rta : Math.max(0, rta)
+    rta = carried + (cur === start ? opening : 0) + income - priorOverspend - assigned
     if (cur === month) break
     cur = shiftMonth(cur, 1)
     if (cur > month) break
@@ -578,6 +658,9 @@ export function openingFunds({ accounts, transactions, month }) {
   for (const t of transactions || []) {
     if (!t.accountId) continue
     if (dayKey(t.date) < from) continue
+    // A starting balance is money the account held before tracking began,
+    // whenever the row is dated, so it stays in the opening figure.
+    if (isStartingBalance(t) && !t.excludeFromBudget) continue
     since[t.accountId] = (since[t.accountId] || 0) + (Number(t.amount) || 0)
   }
   let cash = 0

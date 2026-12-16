@@ -15,6 +15,7 @@ import {
 } from '../lib/budgetMath'
 import { gigIncomeForMonth } from '../lib/gigIncome'
 import { owedAt } from '../lib/reimbursements'
+import { budgetKey } from '../lib/txnKinds'
 
 function mapTargetExtras(row) {
   return {
@@ -93,8 +94,10 @@ export const useBudgetStore = create((set, get) => ({
     const { error } = await supabase.from('users').update({ preferences }).eq('id', user.id)
     if (error) return { success: false, error: error.message }
     set({ budgetStartMonth: value, startChosen: true })
-    // Older transactions drop out (or come back) everywhere.
+    // Older transactions drop out (or come back) everywhere, and month 0's
+    // assignments for the new start load with the rest.
     await useTransactionStore.getState().loadData()
+    await get().loadBudgetHistory()
     return { success: true }
   },
 
@@ -108,11 +111,20 @@ export const useBudgetStore = create((set, get) => ({
       },
     })),
 
+  /**
+   * Where a month's assignments live in budgets.month_year (and in `budgets`).
+   * Month 0, the month before the start date, saves under its own key so it
+   * never mixes with assignments made in that calendar month before.
+   */
+  _key: (month) => budgetKey(month, get().budgetStartMonth),
+
   loadBudgets: async (month = get().currentMonth) => {
+    const key = get()._key(month)
     if (!supabase) {
       set({
-        budgets: { [month]: {} },
-        budgetIds: { [month]: {} },
+        currentMonth: month,
+        budgets: { ...get().budgets, [key]: get().budgets[key] || {} },
+        budgetIds: { ...get().budgetIds, [key]: get().budgetIds[key] || {} },
         targets: {},
         hydrated: true,
       })
@@ -125,7 +137,7 @@ export const useBudgetStore = create((set, get) => ({
         supabase
           .from('budgets')
           .select('id, amount, month_year, category_id, category:categories(id, name)')
-          .eq('month_year', month),
+          .eq('month_year', key),
         supabase.from('category_targets').select('*'),
       ])
 
@@ -167,7 +179,7 @@ export const useBudgetStore = create((set, get) => ({
       }
 
       // Prefetch prior month budgets for rollover math when navigating
-      const prior = shiftMonth(month, -1)
+      const prior = get()._key(shiftMonth(month, -1))
       let priorAmounts = null
       if (!get().budgets[prior]) {
         const { data: priorRows } = await supabase
@@ -186,14 +198,14 @@ export const useBudgetStore = create((set, get) => ({
       const latest = get().budgets
       const budgets = {
         ...latest,
-        [month]: amounts,
+        [key]: amounts,
         ...(priorAmounts && !latest[prior] ? { [prior]: priorAmounts } : {}),
       }
 
       set({
         currentMonth: month,
         budgets,
-        budgetIds: { ...get().budgetIds, [month]: ids },
+        budgetIds: { ...get().budgetIds, [key]: ids },
         targets,
         expandedGroups: expanded,
         loading: false,
@@ -252,7 +264,7 @@ export const useBudgetStore = create((set, get) => ({
 
   getBudgetedFor: (categoryId, month = get().currentMonth) => {
     const categories = useTransactionStore.getState().categories
-    const amounts = get().budgets[month] || {}
+    const amounts = get().budgets[get()._key(month)] || {}
     const children = categories.filter((c) => c.parentId === categoryId)
     if (children.length > 0) {
       return children.reduce(
@@ -369,7 +381,7 @@ export const useBudgetStore = create((set, get) => ({
   },
 
   updateBudget: async (categoryId, amount) => {
-    const month = get().currentMonth
+    const month = get()._key(get().currentMonth)
     const value = Number(amount) || 0
     const categories = useTransactionStore.getState().categories
 
@@ -536,9 +548,9 @@ export const useBudgetStore = create((set, get) => ({
   /** Copy assigned amounts from previous month into current. */
   copyFromLastMonth: async () => {
     const month = get().currentMonth
-    const prior = shiftMonth(month, -1)
+    const prior = get()._key(shiftMonth(month, -1))
     if (!get().budgets[prior]) {
-      await get().loadBudgets(prior)
+      await get().loadBudgets(shiftMonth(month, -1))
       set({ currentMonth: month })
       // reload current after side-effect
       const { data } = await supabase
@@ -608,8 +620,7 @@ export const useBudgetStore = create((set, get) => ({
   getTotalBudgeted: () => {
     const categories = useTransactionStore.getState().categories
     const leaves = getLeafCategories(categories, 'expense')
-    const month = get().currentMonth
-    const amounts = get().budgets[month] || {}
+    const amounts = get().budgets[get()._key(get().currentMonth)] || {}
     return leaves.reduce((sum, cat) => sum + Number(amounts[cat.id] || 0), 0)
   },
 

@@ -11,6 +11,8 @@ import CardPaymentFixPanel from '../components/Budget/CardPaymentFixPanel'
 import GigIncomePanel from '../components/Budget/GigIncomePanel'
 import PaydayPlanPanel from '../components/Budget/PaydayPlan'
 import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
+import StartingBalancesPanel from '../components/Budget/StartingBalancesPanel'
+import { openingMonth } from '../lib/txnKinds'
 import Icon from '../components/ui/Icon'
 import Amount from '../components/ui/Amount'
 import { formatMonthLabel, shiftMonth, money } from '../lib/money'
@@ -40,6 +42,10 @@ export default function BudgetsPage() {
   const readyToAssign = useReadyToAssign()
   const owedBack = useOwedBack()
   const hasLinked = linkedPlaidAccounts(accounts).length > 0
+  const startMonth = useBudgetStore((state) => state.budgetStartMonth)
+  // Month 0 is the month before the start date: where starting balances get assigned.
+  const monthZero = startMonth ? openingMonth(startMonth) : null
+  const isMonthZero = Boolean(monthZero) && currentMonth === monthZero
 
   useEffect(() => {
     loadBudgetHistory()
@@ -53,11 +59,12 @@ export default function BudgetsPage() {
 
   const monthName = formatMonthLabel(currentMonth)
 
-  const changeMonth = async (delta) => {
-    const next = shiftMonth(currentMonth, delta)
+  const goToMonth = async (next) => {
     setCurrentMonth(next)
     await loadBudgets(next)
   }
+
+  const changeMonth = (delta) => goToMonth(shiftMonth(currentMonth, delta))
 
   const handleSync = async () => {
     setSyncLoading(true)
@@ -90,13 +97,14 @@ export default function BudgetsPage() {
             <button
               type="button"
               onClick={() => changeMonth(-1)}
-              className="btn btn-ghost h-9 w-9 p-0"
+              className="btn btn-ghost h-9 w-9 p-0 disabled:opacity-30"
               aria-label="Previous month"
+              disabled={Boolean(monthZero) && currentMonth <= monthZero}
             >
               <Icon name="chevron_left" className="text-[22px]" />
             </button>
-            <h1 className="min-w-[10.5rem] text-center font-display text-headline-lg text-on-surface">
-              {monthName}
+            <h1 className="min-w-[10.5rem] text-center font-display text-headline-lg text-on-surface" data-testid="budget-month-title">
+              {isMonthZero ? 'Starting balances' : monthName}
             </h1>
             <button
               type="button"
@@ -132,7 +140,9 @@ export default function BudgetsPage() {
                 ? 'You assigned more than you have'
                 : zero
                   ? 'Every dollar has a job'
-                  : 'Give these dollars a job'}
+                  : isMonthZero
+                    ? 'Give your starting balances a job'
+                    : 'Give these dollars a job'}
             </div>
             {owedBack > 0 && (
               <div className="text-label-md text-status-warning" data-testid="rta-owed-note">
@@ -149,7 +159,7 @@ export default function BudgetsPage() {
         </div>
       </div>
 
-      <BudgetStartPanel />
+      <BudgetStartPanel onGoToMonth={goToMonth} />
       <CardPaymentFixPanel />
 
       <div id="budget-allocation" className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
@@ -158,9 +168,15 @@ export default function BudgetsPage() {
         </div>
 
         <div className="flex flex-col gap-4 xl:col-span-4">
-          <PaydayPlanPanel />
-          <SafeToSpendCard compact />
-          <GigIncomePanel />
+          {isMonthZero ? (
+            <StartingBalancesPanel onContinue={() => goToMonth(startMonth)} />
+          ) : (
+            <>
+              <PaydayPlanPanel />
+              <SafeToSpendCard compact />
+              <GigIncomePanel />
+            </>
+          )}
           <section className="card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-display text-headline-sm text-on-surface">Accounts</h2>
@@ -223,7 +239,7 @@ export default function BudgetsPage() {
             </div>
           </section>
 
-          <MonthClosePanel />
+          {!isMonthZero && <MonthClosePanel />}
 
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => navigate('/transactions')} className="btn btn-secondary py-2">
