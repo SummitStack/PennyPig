@@ -62,7 +62,7 @@ function AddTransactionForm({ accounts, categories, onSubmit, onCancel, canRepea
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
-  // Only leaf categories can hold money; groups like "Living" are headings.
+  // Only leaf categories can hold money; groups like "Home" are headings.
   const expenseGroups = leafExpenseOptgroups(categories)
   const incomeLeaves = getLeafCategories(categories, 'income')
 

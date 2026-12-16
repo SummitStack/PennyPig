@@ -6,6 +6,7 @@
  * Amounts follow the app's convention: positive = money out, negative = in.
  */
 import { advanceDate } from './recurring'
+import { offReport } from './txnKinds'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -70,7 +71,7 @@ export function detectRecurring({ transactions, existing = [], today }) {
   const taken = new Set(existing.map((r) => payeeKey(r.payee)))
   const groups = {}
   for (const t of transactions || []) {
-    if (t.transferAccountId || t.excludeFromBudget) continue
+    if (t.transferAccountId || t.excludeFromBudget || offReport(t)) continue
     const amt = Number(t.amount) || 0
     if (!amt) continue
     const key = payeeKey(t.payee || t.merchant)

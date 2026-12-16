@@ -12,6 +12,7 @@ import {
 } from './money'
 import { incomeForMonth, leafActivity } from './budgetMath'
 import { incomePart } from './reimbursements'
+import { offReport } from './txnKinds'
 
 /** Credit cards and loans: money owed, whatever sign the balance is stored with. */
 export function isLiability(account) {
@@ -55,6 +56,17 @@ function monthBounds(month) {
 }
 
 /**
+ * Reports leave out starting balances and reimbursable spending with its
+ * payback: neither is income or an expense. Payback credits only matter to
+ * the budget, so they are dropped here too.
+ */
+function reportableTransactions(transactions) {
+  return (transactions || [])
+    .filter((t) => !offReport(t))
+    .map((t) => (t.reimbursementCredits?.length ? { ...t, reimbursementCredits: [] } : t))
+}
+
+/**
  * Spending by leaf expense category in a date range (or single month).
  */
 // Card payments move money to a card; the spending already counted where
@@ -84,6 +96,7 @@ export function spendingByCategory({
   }
 
   const leaves = spendingLeaves(categories)
+  const reportable = reportableTransactions(transactions)
   const rows = []
 
   for (const leaf of leaves) {
@@ -92,13 +105,13 @@ export function spendingByCategory({
       total = leafActivity({
         categoryId: leaf.id,
         month,
-        transactions,
+        transactions: reportable,
         splitsByTxn,
         categories,
       })
     } else {
       for (const txn of transactions) {
-        if (txn.excludeFromBudget) continue
+        if (txn.excludeFromBudget || offReport(txn)) continue
         if (txn.cleared === false) continue
         if (txn.transferAccountId && !txn.categoryId && !txn.isSplit) continue
         if (!inDateRange(txn, from, to)) continue
@@ -128,7 +141,7 @@ export function spendingByCategory({
   // Spending nobody has categorized yet still counts.
   let uncategorized = 0
   for (const txn of transactions) {
-    if (txn.excludeFromBudget || txn.cleared === false) continue
+    if (txn.excludeFromBudget || offReport(txn) || txn.cleared === false) continue
     if (txn.transferAccountId || txn.categoryId || txn.isSplit) continue
     if (!inDateRange(txn, from, to)) continue
     const amt = Number(txn.amount) || 0
@@ -161,7 +174,7 @@ export function incomeVsExpense({
   let expense = 0
 
   for (const txn of transactions) {
-    if (txn.excludeFromBudget) continue
+    if (txn.excludeFromBudget || offReport(txn)) continue
     if (!txn.isSplit && payIds.has(txn.categoryId)) continue
     if (txn.cleared === false) continue
     if (txn.transferAccountId && !txn.categoryId && !txn.isSplit) continue
@@ -203,6 +216,7 @@ export function monthlyTrend({
   const end = endMonth || new Date().toISOString().slice(0, 7)
   const months = monthsBetween(start, end)
 
+  const reportable = reportableTransactions(transactions)
   return months.map((month) => {
     const income = incomeForMonth(transactions, categories, month)
     const leaves = spendingLeaves(categories)
@@ -212,7 +226,7 @@ export function monthlyTrend({
         leafActivity({
           categoryId: leaf.id,
           month,
-          transactions,
+          transactions: reportable,
           splitsByTxn,
           categories,
         }),

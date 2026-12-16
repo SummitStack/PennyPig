@@ -10,6 +10,8 @@ import {
   isParentCategory,
 } from '../lib/categories'
 import { normalizePayeeKey } from '../lib/payee'
+import { findTransferPair, isStartingBalance } from '../lib/txnKinds'
+import { seedCategoryCatalog } from '../lib/categorySeed'
 import { findCategoryRule, mapCategoryRuleRow, transactionsMatchingRule } from '../lib/rules'
 import { signedAmount, absAmount, todayLocal } from '../lib/money'
 import {
@@ -339,6 +341,8 @@ export const useTransactionStore = create((rawSet, get) => {
       const prefsRes = authUser
         ? await supabase.from('users').select('preferences').eq('id', authUser.id).maybeSingle()
         : { data: null }
+      // Adds the fuller category set (Personal, Kids, Insurance and more) once.
+      if (authUser) await seedCategoryCatalog(supabase, authUser.id, prefsRes.data?.preferences)
       const startMonth = prefsRes.data?.preferences?.budgetStartMonth
       const fromDate = startDateOf(startMonth)
       let txnQuery = supabase.from('transactions').select('*')
@@ -929,7 +933,7 @@ export const useTransactionStore = create((rawSet, get) => {
    */
   applyRuleToPast: async (rule, { overwrite = false } = {}) => {
     const matches = transactionsMatchingRule(rule, get().transactions).filter(
-      (t) => !t.isSplit && !isPureTransfer(t) && (overwrite || !t.categoryId)
+      (t) => !t.isSplit && !isPureTransfer(t) && !isStartingBalance(t) && (overwrite || !t.categoryId)
     )
     let changed = 0
     for (const txn of matches) {
@@ -1012,6 +1016,7 @@ export const useTransactionStore = create((rawSet, get) => {
       (t) =>
         !t.categoryId &&
         !isPureTransfer(t) &&
+        !isStartingBalance(t) &&
         !t.isSplit &&
         (normalizePayeeKey(t.merchant) === matchKey || normalizePayeeKey(t.payee) === matchKey)
     )
@@ -1566,6 +1571,64 @@ export const useTransactionStore = create((rawSet, get) => {
   },
 
   /**
+   * Mark a row as money moving to another of your accounts: not income, not
+   * spending, no category. When the other account has the matching row, the
+   * two are linked; otherwise this side stands alone until it shows up.
+   */
+  markAsTransfer: async (id, toAccountId) => {
+    if (!supabase) return { success: false, error: 'Supabase not configured' }
+    const txn = get().transactions.find((t) => t.id === id)
+    if (!txn) return { success: false, error: 'Transaction not found' }
+    if (txn.transferAccountId === toAccountId) return { success: true, paired: Boolean(txn.transferTransactionId) }
+    if (txn.transferTransactionId) {
+      const res = await get().unlinkTransfer(id)
+      if (!res.success) return res
+    }
+    const pair = findTransferPair(txn, toAccountId, get().transactions)
+    if (pair) {
+      const res = await get().linkAsTransfer(txn.id, pair.id)
+      return { ...res, paired: true }
+    }
+    const now = new Date().toISOString()
+    const { error } = await supabase
+      .from('transactions')
+      .update({ transfer_account_id: toAccountId, transfer_transaction_id: null, category_id: null, updated_at: now })
+      .eq('id', id)
+    if (error) return { success: false, error: error.message }
+    set((state) => ({
+      transactions: state.transactions.map((t) =>
+        t.id === id
+          ? { ...t, transferAccountId: toAccountId, transferTransactionId: null, categoryId: null, category: 'Uncategorized', categoryEmoji: '' }
+          : t
+      ),
+    }))
+    return { success: true, paired: false }
+  },
+
+  /**
+   * Undo a transfer on this row and on its other side, if linked. Both rows
+   * stay in their accounts, uncategorized, ready for a category.
+   */
+  unlinkTransfer: async (id) => {
+    if (!supabase) return { success: false, error: 'Supabase not configured' }
+    const txn = get().transactions.find((t) => t.id === id)
+    if (!txn) return { success: false, error: 'Transaction not found' }
+    const ids = [txn.id, txn.transferTransactionId].filter(Boolean)
+    const now = new Date().toISOString()
+    const { error } = await supabase
+      .from('transactions')
+      .update({ transfer_account_id: null, transfer_transaction_id: null, updated_at: now })
+      .in('id', ids)
+    if (error) return { success: false, error: error.message }
+    set((state) => ({
+      transactions: state.transactions.map((t) =>
+        ids.includes(t.id) ? { ...t, transferAccountId: null, transferTransactionId: null } : t
+      ),
+    }))
+    return { success: true }
+  },
+
+  /**
    * Mark spending as reimbursable (money you expect back), or not. Marking it
    * is reviewing it, so posted rows are cleared too. Unmarking unlinks any
    * deposits that paid it back.
@@ -1697,7 +1760,7 @@ export const useTransactionStore = create((rawSet, get) => {
   getUncategorizedTransactions: () => {
     return get().transactions.filter((t) => {
       if (isPureTransfer(t)) return false
-      if (t.excludeFromBudget) return false
+      if (t.excludeFromBudget || isStartingBalance(t)) return false
       if (t.isSplit) return (t.splits || []).some((s) => !s.categoryId)
       return !t.categoryId
     })
@@ -1808,6 +1871,7 @@ export const useTransactionStore = create((rawSet, get) => {
           const uncat =
             !isPureTransfer(t) &&
             !t.excludeFromBudget &&
+            !isStartingBalance(t) &&
             ((!t.categoryId && !t.isSplit) ||
               (t.isSplit && (t.splits || []).some((s) => !s.categoryId)))
           if (!uncat) return false

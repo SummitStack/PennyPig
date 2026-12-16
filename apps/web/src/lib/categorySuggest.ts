@@ -19,18 +19,22 @@ const PLAID_PRIMARY_TO_LEAF: Record<string, string[]> = {
   coffee: ['Coffee'],
   groceries: ['Groceries'],
   transportation: ['Transit', 'Gas'],
+  medical: ['Medical', 'Prescriptions'],
+  personal_care: ['Personal Care', 'Hair & Grooming'],
+  home_improvement: ['Home Repairs', 'Household'],
+  government_and_non_profit: ['Taxes', 'Charity'],
   travel: ['Transit', 'Vacation'],
   general_merchandise: ['Clothes', 'Household', 'Shopping'],
   merchandise: ['Clothes', 'Household'],
   entertainment: ['Movies & Events', 'Games'],
   recreation: ['Movies & Events', 'Games'],
-  rent_and_utilities: ['Rent & Housing', 'Utilities', 'Internet'],
-  rent: ['Rent & Housing'],
-  utilities: ['Utilities', 'Internet'],
+  rent_and_utilities: ['Rent & Mortgage', 'Rent & Housing', 'Electric', 'Other Utilities', 'Utilities', 'Internet'],
+  rent: ['Rent & Mortgage', 'Rent & Housing'],
+  utilities: ['Electric', 'Other Utilities', 'Utilities', 'Internet'],
   transfer_in: [],
   transfer_out: [],
   loan_payments: ['Plaid Credit Card'],
-  bank_fees: [],
+  bank_fees: ['Bank Fees'],
   interest: ['Interest', 'Other Income'],
   income: ['Salary'],
   paycheck: ['Salary'],
@@ -42,15 +46,36 @@ const PLAID_PRIMARY_TO_LEAF: Record<string, string[]> = {
 const TRANSFER_LIKE =
   /automatic payment|autopay|payment\s*-\s*thank|credit card .*payment|card payment|online transfer|transfer (to|from)/i
 
+// Names are tried in order, so a budget without the newer categories
+// (Rideshare, Fitness and the like) falls back to the older ones.
 const PAYEE_KEYWORD_LEAVES: Array<{ re: RegExp; names: string[] }> = [
   { re: /starbucks|dunkin|coffee|cafe|espresso/i, names: ['Coffee'] },
-  { re: /mcdonald|kfc|wendy|chipotle|restaurant|dining|doordash|ubereats|grubhub/i, names: ['Dining'] },
+  { re: /doordash|ubereats|uber\s*eats|grubhub|postmates|instacart/i, names: ['Takeout & Delivery', 'Dining'] },
+  { re: /mcdonald|kfc|wendy|chipotle|restaurant|dining/i, names: ['Dining'] },
   { re: /whole\s*foods|trader\s*joe|grocery|safeway|kroger|costco|walmart/i, names: ['Groceries'] },
-  { re: /\buber\b|\blyft\b|transit|metro|amtrak/i, names: ['Transit'] },
+  { re: /cvs|walgreens|rite\s*aid|pharmacy|\brx\b/i, names: ['Prescriptions', 'Medical'] },
+  { re: /dental|dentist|orthodont|optometr|eye\s*care|\bvision\b/i, names: ['Dental & Vision', 'Medical'] },
+  { re: /hospital|clinic|urgent\s*care|medical|physician|pediatric/i, names: ['Medical'] },
+  { re: /salon|barber|haircut|great\s*clips|supercuts|\bnails\b/i, names: ['Hair & Grooming', 'Personal Care'] },
+  { re: /daycare|day\s*care|childcare|preschool|kindercare/i, names: ['Childcare'] },
+  { re: /petco|petsmart|chewy/i, names: ['Pet Supplies', 'Pet Food'] },
+  { re: /veterinar|animal\s*hospital|\bvet\b/i, names: ['Vet'] },
+  { re: /geico|progressive\s*(ins|direct)|allstate/i, names: ['Car Insurance'] },
+  { re: /parking|\btolls?\b|e-?z\s*pass|fastrak/i, names: ['Parking & Tolls', 'Transit'] },
+  { re: /jiffy\s*lube|autozone|car\s*wash|\btires?\b|midas|valvoline/i, names: ['Car Repairs'] },
+  { re: /\buber\b|\blyft\b/i, names: ['Rideshare', 'Transit'] },
+  { re: /transit|metro|amtrak/i, names: ['Transit'] },
   { re: /shell|chevron|exxon|gas\b|fuel|bp\b/i, names: ['Gas'] },
   { re: /netflix|hulu|spotify|disney\+|youtube\s*premium/i, names: ['Streaming'] },
   { re: /united|delta|american airlines|airline|airfare/i, names: ['Vacation', 'Transit'] },
-  { re: /climbing|gym|fitness/i, names: ['Games', 'Movies & Events'] },
+  { re: /climbing|gym|fitness|yoga|peloton/i, names: ['Gym', 'Games', 'Movies & Events'] },
+  { re: /home\s*depot|lowe'?s|ace\s*hardware|plumb|electrician/i, names: ['Home Repairs', 'Household'] },
+  { re: /verizon|t-mobile|at&t|mint\s*mobile|cricket/i, names: ['Cell Phone', 'Other Utilities', 'Utilities'] },
+  { re: /water\s*(dept|utility|district)|city\s*of .*water|sewer/i, names: ['Water', 'Other Utilities', 'Utilities'] },
+  { re: /electric(?!ian)|power\s*(co|company)|edison|duke\s*energy|pg&e|eversource|national\s*grid/i, names: ['Electric', 'Other Utilities', 'Utilities'] },
+  { re: /mortgage|rocket\s*mortgage|loan\s*servic/i, names: ['Rent & Mortgage', 'Rent & Housing'] },
+  { re: /\birs\b|us\s*treasury|tax\s*payment|franchise\s*tax/i, names: ['Taxes'] },
+  { re: /overdraft|monthly\s*service\s*fee|atm\s*fee|maintenance\s*fee/i, names: ['Bank Fees'] },
   { re: /bicycle|bike/i, names: ['Transit', 'Household'] },
   { re: /interest|intrst/i, names: ['Interest', 'Other Income'] },
   { re: /payroll|direct dep|salary|paycheck/i, names: ['Salary'] },
@@ -175,26 +200,32 @@ export function suggestLeafCategoryId({
 export function leafExpenseOptgroups(categories: CategoryLike[]) {
   const leaves = getLeafCategories(categories, 'expense') as CategoryLike[]
   const byId = Object.fromEntries((categories || []).map((c) => [c.id, c]))
-  const groups = new Map<string, CategoryLike[]>()
+  const groups = new Map<string, { order: number[]; items: CategoryLike[] }>()
 
   for (const leaf of leaves) {
     const parent = leaf.parentId ? byId[leaf.parentId] : null
     const grand = parent?.parentId ? byId[parent.parentId] : null
-    let label = 'Categories'
-    if (grand && parent) {
-      label = `${grand.emoji ? `${grand.emoji} ` : ''}${grand.name} › ${parent.emoji ? `${parent.emoji} ` : ''}${parent.name}`
-    } else if (parent) {
-      label = `${parent.emoji ? `${parent.emoji} ` : ''}${parent.name}`
+    // Needs, Wants and the like sort the budget and feed reports; picking a
+    // category only needs the group (Home, Kids…), so they stay out of the label.
+    const label = parent ? `${parent.emoji ? `${parent.emoji} ` : ''}${parent.name}` : 'Categories'
+    if (!groups.has(label)) {
+      const order = grand
+        ? [grand.sortOrder || 0, parent!.sortOrder || 0]
+        : parent
+          ? [parent.sortOrder || 0, -1]
+          : [9999, 0]
+      groups.set(label, { order, items: [] })
     }
-    if (!groups.has(label)) groups.set(label, [])
-    groups.get(label)!.push(leaf)
+    groups.get(label)!.items.push(leaf)
   }
 
-  return [...groups.entries()].map(([label, items]) => ({
-    label,
-    items: items.sort(
-      (a, b) =>
-        (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name)
-    ),
-  }))
+  return [...groups.entries()]
+    .sort(([, a], [, b]) => a.order[0] - b.order[0] || a.order[1] - b.order[1])
+    .map(([label, { items }]) => ({
+      label,
+      items: items.sort(
+        (a, b) =>
+          (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name)
+      ),
+    }))
 }

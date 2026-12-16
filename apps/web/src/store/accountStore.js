@@ -150,11 +150,6 @@ export const useAccountStore = create((set, get) => ({
     if (recordStarting) {
       const { useTransactionStore } = await import('./transactionStore')
       const txStore = useTransactionStore.getState()
-      const incomeLeaves = (txStore.categories || []).filter(
-        (c) => c.type === 'income' && !(txStore.categories || []).some((k) => k.parentId === c.id)
-      )
-      const incomeCat =
-        incomeLeaves.find((c) => /other income/i.test(c.name)) || incomeLeaves[0] || null
       const { todayLocal } = await import('../lib/money')
       const result = await txStore.createTransaction({
         date: todayLocal(),
@@ -162,7 +157,8 @@ export const useAccountStore = create((set, get) => ({
         amount: startingAmount,
         inflow: true,
         accountId: account.id,
-        categoryId: incomeCat?.id || null,
+        // No category: a starting balance is money to assign, not income.
+        categoryId: null,
       })
       if (result.success) {
         account = { ...account, balance: startingAmount }

@@ -9,6 +9,7 @@ import Icon from '../ui/Icon'
 import { usePrefsStore } from '../../store/prefsStore'
 import { canMarkExperience, isExperience, toggleExperienceMark } from '../../lib/experiences'
 import { canBeReimbursable } from '../../lib/reimbursements'
+import { isStartingBalance, transferTargets } from '../../lib/txnKinds'
 import { ReimburseButton, ReimburseChip, useReimburseDialogs } from './ReimburseControls'
 
 function formatDate(d) {
@@ -23,34 +24,34 @@ function formatDate(d) {
 }
 
 const SORTABLE_COLUMNS = [
-  { key: 'date', label: 'Date', align: 'left', className: 'w-24 px-2 py-2.5' },
-  { key: 'payee', label: 'Payee', align: 'left', className: 'min-w-[12rem] px-2 py-2.5' },
-  { key: 'category', label: 'Category', align: 'left', className: 'w-44 px-2 py-2.5' },
-  { key: 'memo', label: 'Memo', align: 'left', className: 'hidden xl:table-cell min-w-[6rem] px-2 py-2.5' },
+  { key: 'date', label: 'Date', align: 'left', className: 'w-24 px-2 py-2' },
+  { key: 'payee', label: 'Payee', align: 'left', className: 'min-w-[12rem] px-2 py-2' },
+  { key: 'category', label: 'Category', align: 'left', className: 'w-44 px-2 py-2' },
+  { key: 'memo', label: 'Memo', align: 'left', className: 'hidden xl:table-cell min-w-[6rem] px-2 py-2' },
   {
     key: 'outflow',
     label: 'Outflow',
     align: 'right',
-    className: 'w-24 px-2 py-2.5 text-right',
+    className: 'w-24 px-2 py-2 text-right',
   },
   {
     key: 'inflow',
     label: 'Inflow',
     align: 'right',
-    className: 'w-24 px-2 py-2.5 text-right',
+    className: 'w-24 px-2 py-2 text-right',
   },
   {
     key: 'balance',
     label: 'Balance',
     align: 'right',
-    className: 'hidden lg:table-cell w-28 px-2 py-2.5 text-right',
+    className: 'hidden lg:table-cell w-28 px-2 py-2 text-right',
     singleAccount: true,
   },
   {
     key: 'cleared',
     label: '',
     align: 'center',
-    className: 'w-24 px-2 py-2.5 text-center',
+    className: 'w-24 px-2 py-2 text-center',
   },
 ]
 
@@ -61,6 +62,25 @@ function isDebt(account) {
 /** Income the user can hold for next month: an inflow filed under income. */
 function canHoldForNextMonth(txn) {
   return !txn.transferAccountId && !txn.isSplit && txn.categoryType === 'income' && Number(txn.amount) < 0
+}
+
+/**
+ * The "C" for an uncleared row. Drawn as an SVG so the letter sits in the exact
+ * middle of the ring; a text glyph rides high or low depending on the font.
+ */
+function UnclearedMark() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" className="block" data-testid="uncleared-mark">
+      <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M10.1 6.1 A2.75 2.75 0 1 0 10.1 9.9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
 }
 
 function NextMonthToggle({ txn, onToggle }) {
@@ -169,13 +189,15 @@ export function CategorySelect({
   categories,
   onChange,
   disabled = false,
-  className = 'select-quiet w-full max-w-[11rem] cursor-pointer truncate rounded-md border border-transparent bg-transparent px-1 py-1 text-body-sm text-on-surface hover:border-border-hairline focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+  className = 'select-quiet w-full max-w-[11rem] cursor-pointer truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 text-body-sm text-on-surface hover:border-border-hairline focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
   emptyLabel = 'Uncategorized',
   ariaLabel = 'Category',
+  transferAccounts = [],
 }) {
   const expenseGroups = leafExpenseOptgroups(categories)
   const incomeLeaves = getLeafCategories(categories, 'income')
-  const resolvedValue = resolveToLeafCategoryId(categories, value) || value || ''
+  const isTransferValue = typeof value === 'string' && value.startsWith(TRANSFER_PREFIX)
+  const resolvedValue = isTransferValue ? value : resolveToLeafCategoryId(categories, value) || value || ''
 
   return (
     <select
@@ -208,7 +230,101 @@ export function CategorySelect({
           ))}
         </optgroup>
       )}
+      {transferAccounts.length > 0 && (
+        <optgroup label="Transfer with another account">
+          {transferAccounts.map((a) => (
+            <option key={a.id} value={`${TRANSFER_PREFIX}${a.id}`}>
+              Transfer: {a.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
     </select>
+  )
+}
+
+const TRANSFER_PREFIX = 'transfer:'
+
+/**
+ * What goes in a row's category spot. Transfers and reimbursable spending
+ * keep a picker, so a transfer can become a category again and a job or
+ * kids expense can sit in Work Expenses or Kids while it waits to be paid back.
+ */
+function CategoryCellBody({ txn, categories, transferAccounts, selectClassName, onPick, onSetForNextMonth, onReimburse, card = false }) {
+  const isTransfer = Boolean(txn.transferAccountId)
+  const muted = card ? 'flex-1 text-body-sm text-on-surface-variant' : 'px-1 text-body-sm text-on-surface-variant'
+  if (isStartingBalance(txn)) {
+    return (
+      <span className={muted} title="What this account held when PennyPig started tracking it. It's money to assign, not income." data-testid="starting-balance-label">
+        Starting balance
+      </span>
+    )
+  }
+  if (isTransfer) {
+    return (
+      <div className={`flex min-w-0 items-center gap-1 ${card ? 'flex-1' : ''}`}>
+        <CategorySelect
+          value={`${TRANSFER_PREFIX}${txn.transferAccountId}`}
+          categories={categories}
+          transferAccounts={transferAccounts}
+          onChange={(v) => onPick(txn, v)}
+          className={selectClassName}
+          ariaLabel="Transfer or category"
+        />
+        {!txn.transferTransactionId && (
+          <span className="shrink-0 text-label-sm text-on-surface-variant" title="The matching row in the other account hasn't shown up yet. Mark it as a transfer too when it does.">
+            one side
+          </span>
+        )}
+      </div>
+    )
+  }
+  if (txn.excludeFromBudget && txn.reimbursementOf?.length) {
+    return (
+      <div className={card ? 'min-w-0 flex-1' : 'px-1'}>
+        <ReimburseChip txn={txn} onOpen={onReimburse} />
+      </div>
+    )
+  }
+  if (txn.excludeFromBudget && !txn.reimbursable) {
+    return (
+      <span
+        className={muted}
+        title={txn.inTrackingAccount ? 'This account is tracked for net worth only' : 'Recorded before you started budgeting'}
+      >
+        Not in budget
+      </span>
+    )
+  }
+  if (txn.isSplit) {
+    return card ? (
+      <span className="truncate text-body-sm text-on-surface-variant">
+        Split: {(txn.splits || []).map((sp) => sp.category || 'Uncategorized').join(', ')}
+      </span>
+    ) : (
+      <div className="flex min-w-0 items-center gap-1 px-1">
+        <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-label-sm font-medium text-on-surface-variant">
+          Split
+        </span>
+        <span className="truncate text-body-sm text-on-surface-variant">
+          {(txn.splits || []).map((sp) => sp.category || 'Uncategorized').join(', ')}
+        </span>
+      </div>
+    )
+  }
+  return (
+    <div className={`flex min-w-0 items-center gap-1 ${card ? 'flex-1' : ''}`}>
+      <CategorySelect
+        value={txn.categoryId}
+        categories={categories}
+        transferAccounts={txn.reimbursable ? [] : transferAccounts}
+        onChange={(v) => onPick(txn, v)}
+        className={selectClassName}
+        emptyLabel={txn.reimbursable ? 'No category' : 'Uncategorized'}
+      />
+      <NextMonthToggle txn={txn} onToggle={onSetForNextMonth} />
+      <ReimburseChip txn={txn} onOpen={onReimburse} compact={Boolean(txn.reimbursable)} />
+    </div>
   )
 }
 
@@ -568,6 +684,8 @@ function TransactionRow({
   onToggleSelected,
   onToggleSplit,
   onCategorize,
+  onPick,
+  transferAccounts = [],
   onRenamePayee,
   onUpdateMemo,
   onToggleCleared,
@@ -594,7 +712,7 @@ function TransactionRow({
         }`}
         onClick={() => onToggleSelected(txn.id)}
       >
-        <td className="px-3 py-1.5">
+        <td className="px-3 py-1">
           <input
             type="checkbox"
             checked={selected}
@@ -604,71 +722,53 @@ function TransactionRow({
             className="accent-primary"
           />
         </td>
-        <td className="whitespace-nowrap px-2 py-1.5 text-on-surface-variant">
+        <td className="whitespace-nowrap px-2 py-1 text-on-surface-variant">
           {formatDate(txn.date)}
         </td>
-        <td className="max-w-[20rem] px-1 py-1.5">
-          <EditablePayee
-            txn={txn}
-            displayPayee={displayPayee}
-            onSave={onRenamePayee}
-            readOnly={isTransfer}
-          />
-          {showAccount && (
-            <span className="block max-w-full truncate px-1 text-label-md text-on-surface-variant">
-              {txn.account || '…'}
-            </span>
-          )}
-        </td>
-        <td className="px-1 py-1.5">
-          {isTransfer ? (
-            <span className="px-1 text-body-sm text-on-surface-variant">Transfer</span>
-          ) : txn.reimbursable || (txn.excludeFromBudget && txn.reimbursementOf?.length) ? (
-            <div className="px-1">
-              <ReimburseChip txn={txn} onOpen={onReimburse} />
-            </div>
-          ) : txn.excludeFromBudget ? (
-            <span
-              className="px-1 text-body-sm text-on-surface-variant"
-              title={txn.inTrackingAccount ? 'This account is tracked for net worth only' : 'Recorded before you started budgeting'}
-            >
-              Not in budget
-            </span>
-          ) : txn.isSplit ? (
-            <div className="flex min-w-0 items-center gap-1 px-1">
-              <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-label-sm font-medium text-on-surface-variant">
-                Split
-              </span>
-              <span className="truncate text-body-sm text-on-surface-variant">
-                {(txn.splits || [])
-                  .map((s) => s.category || 'Uncategorized')
-                  .join(', ')}
-              </span>
-            </div>
-          ) : (
-            <div className="flex min-w-0 items-center gap-1">
-              <CategorySelect
-                value={txn.categoryId}
-                categories={categories}
-                onChange={(id) => onCategorize(txn.id, id)}
+        <td className="max-w-[20rem] px-1 py-1">
+          {/* Account sits beside the payee, not under it, so each row is one line tall. */}
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <div className="min-w-0 flex-1">
+              <EditablePayee
+                txn={txn}
+                displayPayee={displayPayee}
+                onSave={onRenamePayee}
+                readOnly={isTransfer}
               />
-              <NextMonthToggle txn={txn} onToggle={onSetForNextMonth} />
-              <ReimburseChip txn={txn} onOpen={onReimburse} />
             </div>
-          )}
+            {showAccount && (
+              <span
+                className="max-w-[7rem] shrink-0 truncate text-label-sm text-on-surface-variant"
+                title={txn.account || ''}
+                data-testid="txn-account"
+              >
+                {txn.account || '…'}
+              </span>
+            )}
+          </div>
         </td>
-        <td className="hidden px-1 py-2 xl:table-cell">
+        <td className="px-1 py-1">
+          <CategoryCellBody
+            txn={txn}
+            categories={categories}
+            transferAccounts={transferAccounts}
+            onPick={onPick}
+            onSetForNextMonth={onSetForNextMonth}
+            onReimburse={onReimburse}
+          />
+        </td>
+        <td className="hidden px-1 py-1 xl:table-cell">
           <EditableMemo txn={txn} onSave={onUpdateMemo} />
         </td>
-        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-on-surface">
+        <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-on-surface">
           {outflow != null ? `\u2212${formatMoney(outflow)}` : ''}
         </td>
-        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-primary">
+        <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-primary">
           {inflowAmt != null ? `+${formatMoney(inflowAmt)}` : ''}
         </td>
         {showBalance && (
           <td
-            className={`hidden whitespace-nowrap px-2 py-2 text-right tabular-nums lg:table-cell ${
+            className={`hidden whitespace-nowrap px-2 py-1 text-right tabular-nums lg:table-cell ${
               'text-on-surface-variant'
             }`}
             title="Account balance after this transaction"
@@ -676,7 +776,7 @@ function TransactionRow({
             {accountBalance == null ? '' : money(accountBalance)}
           </td>
         )}
-        <td className="px-2 py-2">
+        <td className="px-2 py-0.5">
           <div className="flex items-center justify-center gap-0.5">
             <ReimburseButton txn={txn} onOpen={onReimburse} />
             <ExperienceToggle txn={txn} />
@@ -713,9 +813,7 @@ function TransactionRow({
               {txn.cleared ? (
                 <Icon name="lock" className="text-[15px]" />
               ) : (
-                <span className="flex h-[15px] w-[15px] items-center justify-center rounded-full border-[1.5px] border-current text-[9px] font-semibold">
-                  C
-                </span>
+                <UnclearedMark />
               )}
             </button>
             <button
@@ -759,6 +857,8 @@ function TransactionCard({
   selected,
   onToggleSelected,
   onCategorize,
+  onPick,
+  transferAccounts = [],
   onToggleCleared,
   onDelete,
   onReimburse,
@@ -772,7 +872,7 @@ function TransactionCard({
 
   return (
     <li
-      className={`flex items-start gap-3 px-3 py-3 ${selected ? 'bg-primary/10' : ''}`}
+      className={`flex items-start gap-3 px-3 py-2 ${selected ? 'bg-primary/10' : ''}`}
       data-testid="txn-card"
     >
       <input
@@ -799,34 +899,20 @@ function TransactionCard({
           {!txn.cleared && !isTransfer ? ' · Uncleared' : ''}
         </p>
         <div className="mt-1.5 flex items-center gap-1">
-          {isTransfer ? (
-            <span className="text-body-sm text-on-surface-variant">Transfer</span>
-          ) : txn.reimbursable || (txn.excludeFromBudget && txn.reimbursementOf?.length) ? (
-            <div className="min-w-0 flex-1">
-              <ReimburseChip txn={txn} onOpen={onReimburse} />
-            </div>
-          ) : txn.excludeFromBudget ? (
-            <span className="flex-1 text-body-sm text-on-surface-variant">Not in budget</span>
-          ) : txn.isSplit ? (
-            <span className="truncate text-body-sm text-on-surface-variant">
-              Split: {(txn.splits || []).map((s) => s.category || 'Uncategorized').join(', ')}
-            </span>
-          ) : (
-            <>
-            <CategorySelect
-              value={txn.categoryId}
-              categories={categories}
-              onChange={(id) => onCategorize(txn.id, id)}
-              className={`select-quiet min-w-0 flex-1 rounded-lg border px-2 py-1.5 pr-6 text-body-sm ${
-                txn.categoryId
-                  ? 'border-border-hairline bg-surface-base text-on-surface'
-                  : 'border-status-warning/40 bg-status-warning/10 text-on-surface'
-              }`}
-            />
-            <NextMonthToggle txn={txn} onToggle={onSetForNextMonth} />
-            <ReimburseChip txn={txn} onOpen={onReimburse} />
-            </>
-          )}
+          <CategoryCellBody
+            card
+            txn={txn}
+            categories={categories}
+            transferAccounts={transferAccounts}
+            onPick={onPick}
+            onSetForNextMonth={onSetForNextMonth}
+            onReimburse={onReimburse}
+            selectClassName={`select-quiet min-w-0 flex-1 rounded-lg border px-2 py-1.5 pr-6 text-body-sm ${
+              txn.categoryId || txn.transferAccountId || txn.reimbursable
+                ? 'border-border-hairline bg-surface-base text-on-surface'
+                : 'border-status-warning/40 bg-status-warning/10 text-on-surface'
+            }`}
+          />
           {!isTransfer && (
             <button
               type="button"
@@ -1010,7 +1096,7 @@ export default function TransactionList() {
   }
 
   const handleDelete = async (txn) => {
-    const label = txn.transferAccountId
+    const label = txn.transferTransactionId
       ? 'Delete this transfer (both sides)?'
       : `Delete "${txn.payee}"?`
     if (!window.confirm(label)) return
@@ -1029,6 +1115,32 @@ export default function TransactionList() {
     const t = setTimeout(() => setBulkNote(null), 4000)
     return () => clearTimeout(t)
   }, [bulkNote])
+
+  const markAsTransfer = useTransactionStore((state) => state.markAsTransfer)
+  const unlinkTransfer = useTransactionStore((state) => state.unlinkTransfer)
+
+  // One picker sets a category or marks the row as a transfer with another
+  // account. Picking a category on a transfer undoes the transfer first.
+  const handlePick = async (txn, value) => {
+    if (typeof value === 'string' && value.startsWith(TRANSFER_PREFIX)) {
+      const toId = value.slice(TRANSFER_PREFIX.length)
+      const res = await markAsTransfer(txn.id, toId)
+      const name = accountsById[toId]?.name || 'the other account'
+      if (res?.success === false) setBulkNote(res.error || 'Could not mark that as a transfer.')
+      else if (res?.paired) setBulkNote(`Linked with the matching row in ${name}. It's a transfer now, not income or spending.`)
+      else setBulkNote(`Marked as a transfer with ${name}. When the matching row shows up there, mark it as a transfer too and the two link up.`)
+      return
+    }
+    if (txn.transferAccountId) {
+      const res = await unlinkTransfer(txn.id)
+      if (res?.success === false) {
+        setBulkNote(res.error || 'Could not undo the transfer.')
+        return
+      }
+      if (!value) return
+    }
+    await handleCategorize(txn.id, value)
+  }
 
   const handleCategorize = async (id, categoryId) => {
     const txn = transactions.find((t) => t.id === id)
@@ -1145,7 +1257,7 @@ export default function TransactionList() {
     }
     setBulkNote(
       `${allOn ? 'Unmarked' : 'Marked'} ${result.count} as reimbursable` +
-        (allOn ? '.' : '. They stay out of your categories until paid back.')
+        (allOn ? '.' : '. They stay out of reports, and a payback covers whatever category they sit in.')
     )
     setSelectedIds([])
   }
@@ -1206,6 +1318,8 @@ export default function TransactionList() {
             selected={selectedIds.includes(txn.id)}
             onToggleSelected={toggleSelected}
             onCategorize={handleCategorize}
+            onPick={handlePick}
+            transferAccounts={transferTargets(txn, accounts)}
             onToggleCleared={toggleCleared}
             onDelete={handleDelete}
             onReimburse={openReimburse}
@@ -1265,6 +1379,8 @@ export default function TransactionList() {
                 onToggleSelected={toggleSelected}
                 onToggleSplit={toggleSplit}
                 onCategorize={handleCategorize}
+                onPick={handlePick}
+                transferAccounts={transferTargets(txn, accounts)}
                 onRenamePayee={renamePayee}
                 onUpdateMemo={updateMemo}
                 onToggleCleared={toggleCleared}

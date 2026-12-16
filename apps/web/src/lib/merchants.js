@@ -15,6 +15,7 @@
  */
 import { payeeKey, detectRecurring } from './recurringDetect'
 import { dayKeyOf, daysBetween, addDaysKey } from './statDates'
+import { offReport } from './txnKinds'
 
 export const FIXED_CATEGORY_RE =
   /\b(rent|mortgage|housing|utilit(y|ies)|internet|phone|cell|wireless|insurance|loans?|alimony|child ?support|tuition|student|tax(es)?|hoa|condo fee|daycare|child ?care|subscriptions?|streaming|software|bills?)\b/i
@@ -57,7 +58,7 @@ function spendRows({ transactions, categories, from, to }) {
   const { byId, fixed, skip } = categoryInfo(categories)
   const rows = []
   for (const t of transactions || []) {
-    if (t.excludeFromBudget || t.cleared === false || t.transferAccountId || t.isSplit) continue
+    if (t.excludeFromBudget || offReport(t) || t.cleared === false || t.transferAccountId || t.isSplit) continue
     const amt = Number(t.amount) || 0
     if (amt <= 0) continue
     const key = dayKeyOf(t.date)

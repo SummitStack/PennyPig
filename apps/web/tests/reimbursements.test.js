@@ -47,8 +47,27 @@ describe('applyReimbursements', () => {
   it('takes reimbursable spending out of the budget and tracks what is owed', () => {
     const rows = applyReimbursements(base, [])
     const hotel = rows.find((t) => t.id === 'hotel')
-    expect(hotel).toMatchObject({ reimbursable: true, excludeFromBudget: true, owed: 300, reimbursed: 0 })
+    expect(hotel).toMatchObject({ reimbursable: true, excludeFromBudget: false, offReport: true, owed: 300, reimbursed: 0 })
+    const lunch = rows.find((t) => t.id === 'lunch')
+    expect(lunch).toMatchObject({ excludeFromBudget: true, offReport: true, owed: 40 })
     expect(rows.find((t) => t.id === 'dep').excludeFromBudget).toBe(false)
+  })
+
+  it('credits the payback to the category the expense sits in', () => {
+    const rows = applyReimbursements(base, [{ id: 'm1', expenseId: 'hotel', inflowId: 'dep', amount: 300 }])
+    const dep = rows.find((t) => t.id === 'dep')
+    expect(dep.reimbursementCredits).toEqual([{ categoryId: 'dine', amount: 300 }])
+    expect(dep.offReport).toBe(true)
+    const { available } = computeAvailability({ categories, transactions: rows, budgetsByMonth: {}, endMonth: '2026-11' })
+    expect(available['2026-11'].dine).toBe(0)
+  })
+
+  it('shows a job expense in its category until the payback comes in', () => {
+    const rows = applyReimbursements(base, [])
+    const { available } = computeAvailability({ categories, transactions: rows, budgetsByMonth: {}, endMonth: '2026-11' })
+    expect(available['2026-11'].dine).toBe(-300)
+    // Only the uncategorized lunch is held back from Ready to assign.
+    expect(owedAt(rows, '2026-11')).toBe(40)
   })
 
   it('makes a fully matched deposit not income', () => {
@@ -160,7 +179,7 @@ describe('reimbursable card spending', () => {
     const transactions = applyReimbursements(
       [
         tx('inc1', '2026-11-01', -1000, 'Payroll', { categoryId: 'inc' }),
-        tx('flight', '2026-11-04', 60, 'United', { accountId: 'visa', reimbursable: true, categoryId: 'dine' }),
+        tx('flight', '2026-11-04', 60, 'United', { accountId: 'visa', reimbursable: true }),
       ],
       []
     )

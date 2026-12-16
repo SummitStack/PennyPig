@@ -5,6 +5,7 @@
 import { getLeafCategories, isUnderSavingsGoals } from './categories'
 import { dayKeyOf } from './statDates'
 import { shiftMonth } from './money'
+import { offReport } from './txnKinds'
 
 const FOOD_RE = /\b(food|grocer(y|ies)|supermarket|dining|restaurants?|take ?out|takeaway|coffee|cafe|meals?|lunch(es)?|dinners?|snacks?|delivery|fast food|bakery)\b/i
 const GROCERY_RE = /\b(grocer(y|ies)|supermarket|market|food at home)\b/i
@@ -35,7 +36,7 @@ function foodByMonth({ transactions, categories, splitsByTxn = {}, foodIds }) {
     else out[m].eatingOut += amt
   }
   for (const t of transactions || []) {
-    if (t.excludeFromBudget || t.cleared === false) continue
+    if (t.excludeFromBudget || offReport(t) || t.cleared === false) continue
     if (t.transferAccountId && !t.categoryId && !t.isSplit) continue
     const key = dayKeyOf(t.date)
     if (t.isSplit && splitsByTxn[t.id]) {

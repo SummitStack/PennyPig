@@ -8,6 +8,7 @@ import { incomeMonthKey } from './budgetMath'
 import { monthKeyFromDate, shiftMonth } from './money'
 import { isGigTransaction } from './rules'
 import { incomePart } from './reimbursements'
+import { offReport } from './txnKinds'
 
 // Payers that usually mean gig or platform work.
 export const GIG_PAYERS =
@@ -30,7 +31,7 @@ export function gigPayerSuggestions(transactions, rules) {
 }
 
 function isGigPay(txn, rules) {
-  if (txn.excludeFromBudget) return false
+  if (txn.excludeFromBudget || offReport(txn)) return false
   if (txn.transferAccountId && !txn.categoryId) return false
   if ((Number(txn.amount) || 0) >= 0) return false
   return isGigTransaction(txn, rules)

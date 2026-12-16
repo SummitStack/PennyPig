@@ -83,3 +83,11 @@ Applied to project `fnlejvzgcrnwcsxelnqz` via Supabase MCP.
   (one deposit can cover several expenses; one expense can be paid back in parts)
 - Row-level security: own rows only, and both transactions must be yours
 - Apply before merging; the app hides reimbursements until it's applied
+
+## 20261216_category_structure.sql
+- Living becomes Home, Rent & Housing becomes Rent & Mortgage, and the old Utilities
+  leaf becomes Other Utilities inside a new Utilities group (with Internet)
+- Every category keeps its id, so transactions, budgets, targets and rules stay put
+- `ensure_user_defaults()` seeds the new shape (Home, Utilities with Electric and Internet)
+- Apply before deploying the code: the app adds the rest of the new categories once
+  it sees the Home and Utilities groups

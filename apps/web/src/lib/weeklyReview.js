@@ -2,6 +2,7 @@
  * Weekly review: a short queue of new transactions to check (category right?
  * worth it?) and a recap of the week against the one before.
  */
+import { isStartingBalance, offReport } from './txnKinds'
 
 function dayKey(date) {
   if (date instanceof Date) {
@@ -18,9 +19,6 @@ export function addDays(key, n) {
   return dayKey(d)
 }
 
-function isStartingBalance(t) {
-  return t.payee === 'Starting balance' || t.merchant === 'Starting balance'
-}
 
 /**
  * Transactions to review: everything dated after `reviewedThrough` that isn't
@@ -34,7 +32,7 @@ export function reviewQueue({ transactions, reviewedThrough, reviewedIds = [], t
   const seen = new Set(reviewedIds)
   const rows = (transactions || []).filter((t) => {
     if (t.transferAccountId && !t.categoryId) return false
-    if (isStartingBalance(t) || t.excludeFromBudget) return false
+    if (isStartingBalance(t) || t.excludeFromBudget || t.offReport) return false
     if (seen.has(t.id)) return false
     const k = dayKey(t.date)
     if (k > today) return false
@@ -59,7 +57,7 @@ function spendIn(transactions, categories, from, to) {
     const k = dayKey(t.date)
     if (k < from || k > to) continue
     if (t.transferAccountId && !t.categoryId) continue
-    if (t.excludeFromBudget) continue
+    if (t.excludeFromBudget || offReport(t)) continue
     const amt = Number(t.amount) || 0
     if (amt <= 0 || income.has(t.categoryId)) continue
     total += amt
