@@ -73,6 +73,8 @@ import {
   Users,
   Briefcase,
   HandCoins,
+  UserPlus,
+  Share2,
 } from 'lucide-react'
 
 /*
@@ -157,6 +159,8 @@ const ICONS = {
   visibility_off: EyeOff,
   work: Briefcase,
   reimburse: HandCoins,
+  person_add: UserPlus,
+  share: Share2,
 }
 
 /** `filled` now means a slightly heavier stroke (active nav item, locked row). */

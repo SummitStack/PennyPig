@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, getActingUser } from '../lib/supabase'
 import { advanceDate } from '../lib/recurring'
 
 function mapRow(row) {
@@ -42,9 +42,7 @@ export const useRecurringStore = create((set, get) => ({
 
   create: async ({ accountId, payee, amount, inflow, categoryId, memo, frequency, nextDate }) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
     const day = Number(String(nextDate).slice(8, 10))
     const { data, error } = await supabase

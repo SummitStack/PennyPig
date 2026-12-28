@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, getActingUser } from '../lib/supabase'
 
 /**
  * Settings kept in users.preferences (jsonb), so new features need no
@@ -13,9 +13,7 @@ export const usePrefsStore = create((set, get) => ({
 
   load: async () => {
     if (!supabase) return set({ loaded: true })
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return set({ loaded: true })
     const { data } = await supabase.from('users').select('preferences').eq('id', user.id).maybeSingle()
     set({ prefs: data?.preferences || {}, loaded: true })
@@ -27,9 +25,7 @@ export const usePrefsStore = create((set, get) => ({
     for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k]
     set({ prefs: next })
     if (!supabase) return { success: true }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
     const { data } = await supabase.from('users').select('preferences').eq('id', user.id).maybeSingle()
     const merged = { ...(data?.preferences || {}), ...patch }

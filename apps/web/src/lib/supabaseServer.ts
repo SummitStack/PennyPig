@@ -5,12 +5,21 @@ export type AuthedRequest = {
   user: User
   token: string
   supabase: SupabaseClient
+  /**
+   * Whose budget the request acts on: the signed-in user, or the owner of a
+   * budget shared with them when the browser names it in ACCOUNT_HEADER. Use
+   * this, not user.id, for every row read or written.
+   */
+  ownerId: string
   error: null
 }
 
+export const ACCOUNT_HEADER = 'x-pennypig-account'
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export async function requireAuthedClient(
   request: NextRequest
-): Promise<AuthedRequest | { user: null; token: null; supabase: null; error: NextResponse }> {
+): Promise<AuthedRequest | { user: null; token: null; supabase: null; ownerId: null; error: NextResponse }> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
@@ -19,6 +28,7 @@ export async function requireAuthedClient(
       user: null,
       token: null,
       supabase: null,
+      ownerId: null,
       error: NextResponse.json(
         { error: 'Supabase is not configured on the server' },
         { status: 500 }
@@ -36,12 +46,31 @@ export async function requireAuthedClient(
       user: null,
       token: null,
       supabase: null,
+      ownerId: null,
       error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
     }
   }
 
+  const requested = request.headers.get(ACCOUNT_HEADER)?.trim() || null
+  if (requested && !UUID_RE.test(requested)) {
+    return {
+      user: null,
+      token: null,
+      supabase: null,
+      ownerId: null,
+      error: NextResponse.json({ error: 'You no longer have access to that budget.' }, { status: 403 }),
+    }
+  }
+
+  // The header goes on to Supabase too, so the database's row rules apply to
+  // the same budget this route works on.
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(requested ? { [ACCOUNT_HEADER]: requested } : {}),
+      },
+    },
   })
 
   const {
@@ -54,11 +83,29 @@ export async function requireAuthedClient(
       user: null,
       token: null,
       supabase: null,
+      ownerId: null,
       error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
     }
   }
 
-  return { user, token, supabase, error: null }
+  let ownerId = user.id
+  if (requested && requested !== user.id) {
+    // The database decides: acting_user_id() is the owner only when that
+    // owner shared their budget with this user, and null otherwise.
+    const { data: acting, error: actingError } = await supabase.rpc('acting_user_id')
+    if (actingError || String(acting || '').toLowerCase() !== requested.toLowerCase()) {
+      return {
+        user: null,
+        token: null,
+        supabase: null,
+        ownerId: null,
+        error: NextResponse.json({ error: 'You no longer have access to that budget.' }, { status: 403 }),
+      }
+    }
+    ownerId = requested
+  }
+
+  return { user, token, supabase, ownerId, error: null }
 }
 
 /**

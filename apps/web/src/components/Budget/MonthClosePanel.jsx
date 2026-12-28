@@ -15,6 +15,8 @@ import Icon from '../ui/Icon'
 export default function MonthClosePanel() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
+  // Closed months are remembered per budget, so a shared budget keeps its own.
+  const budgetOwnerId = useAuthStore((s) => s.activeOwnerId) || user?.id
   const currentMonth = useBudgetStore((s) => s.currentMonth)
   const setCurrentMonth = useBudgetStore((s) => s.setCurrentMonth)
   const loadBudgets = useBudgetStore((s) => s.loadBudgets)
@@ -59,7 +61,7 @@ export default function MonthClosePanel() {
 
   const doneCount = checklist.filter((c) => c.done).length
   const allDone = doneCount === checklist.length
-  const markedClosed = isMonthMarkedClosed(user?.id, currentMonth)
+  const markedClosed = isMonthMarkedClosed(budgetOwnerId, currentMonth)
 
   const nextMonth = shiftMonth(currentMonth, 1)
   const nextLabel = new Date(`${nextMonth}-01T00:00:00`).toLocaleDateString('en-US', {
@@ -71,7 +73,7 @@ export default function MonthClosePanel() {
     setBusy(true)
     setMessage(null)
     try {
-      markMonthClosed(user?.id, currentMonth, true)
+      markMonthClosed(budgetOwnerId, currentMonth, true)
       setCurrentMonth(nextMonth)
       await loadBudgets(nextMonth)
       if (copyForward) {
@@ -92,7 +94,7 @@ export default function MonthClosePanel() {
   }
 
   const handleUnmark = () => {
-    markMonthClosed(user?.id, currentMonth, false)
+    markMonthClosed(budgetOwnerId, currentMonth, false)
     setClosedTick((n) => n + 1)
   }
 
