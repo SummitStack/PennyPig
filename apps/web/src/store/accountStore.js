@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, getActingUser } from '../lib/supabase'
 
 function mapAccount(row) {
   return {
@@ -79,9 +79,7 @@ export const useAccountStore = create((set, get) => ({
   createManualAccount: async ({ name, accountType, balance, onBudget = true }) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     // A positive starting balance on an on-budget cash account is money you can
@@ -258,9 +256,7 @@ export const useAccountStore = create((set, get) => ({
     const stmtBal = Number(statementBalance) || 0
     const difference = stmtBal - Number(clearedBal)
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const { error: reconErr } = await supabase.from('account_reconciliations').insert({

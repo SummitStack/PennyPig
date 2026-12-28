@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
     const auth = await requireAuthedClient(request)
     if (auth.error) return auth.error
 
-    const { user, supabase } = auth
+    const { supabase, ownerId } = auth
     const body = await request.json()
     const accountId = body.account_id as string | undefined
     const itemId = body.item_id as string | undefined
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
         .from('accounts')
         .select('id, plaid_item_id')
         .eq('id', accountId)
-        .eq('user_id', user.id)
+        .eq('user_id', ownerId)
         .single()
 
       if (error || !account) {
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
         .from('plaid_items')
         .select('id, item_id')
         .eq('item_id', itemId)
-        .eq('user_id', user.id)
+        .eq('user_id', ownerId)
         .single()
 
       if (error || !item) {
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
       removed,
       startingBalances,
       error: syncError,
-    } = await syncPlaidItem(supabase, user.id, plaidItemId!, serviceRoleClient())
+    } = await syncPlaidItem(supabase, ownerId, plaidItemId!, serviceRoleClient())
 
     if (syncError) {
       console.error('Sync error:', syncError)

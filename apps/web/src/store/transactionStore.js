@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, getActingUser } from '../lib/supabase'
 import { startDateOf } from '../lib/startDate'
 import {
   mapCategory,
@@ -335,9 +335,7 @@ export const useTransactionStore = create((rawSet, get) => {
 
       // Transactions before the chosen start date are left out everywhere:
       // budget, reports, stats and the register.
-      const {
-        data: { user: authUser },
-      } = await supabase.auth.getUser()
+      const authUser = await getActingUser()
       const prefsRes = authUser
         ? await supabase.from('users').select('preferences').eq('id', authUser.id).maybeSingle()
         : { data: null }
@@ -471,9 +469,7 @@ export const useTransactionStore = create((rawSet, get) => {
     role,
   }) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const validationError = validateCreateCategory(get().categories, {
@@ -849,9 +845,7 @@ export const useTransactionStore = create((rawSet, get) => {
     const existingRule = findCategoryRule(get().categoryRules, txn)
     if (existingRule && existingRule.categoryId === categoryId) return
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return
 
     const { data, error } = await supabase
@@ -887,9 +881,7 @@ export const useTransactionStore = create((rawSet, get) => {
     if (!text) return { success: false, error: 'Enter the payee text to match' }
     if (!categoryId) return { success: false, error: 'Pick a category' }
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const matchKey = normalizePayeeKey(text)
@@ -974,9 +966,7 @@ export const useTransactionStore = create((rawSet, get) => {
     const matchKey = normalizePayeeKey(matchPayee)
 
     if (supabase) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
+      const user = await getActingUser()
       if (!user) return { success: false, error: 'Not signed in' }
 
       const { data, error } = await supabase
@@ -1096,9 +1086,7 @@ export const useTransactionStore = create((rawSet, get) => {
 
     if (!supabase) return { success: true }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const { error: ruleError } = await supabase.from('payee_rename_rules').upsert(
@@ -1174,9 +1162,7 @@ export const useTransactionStore = create((rawSet, get) => {
     excludeFromBudget = false,
   }) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
     if (!accountId) return { success: false, error: 'Account is required' }
 
@@ -1224,9 +1210,7 @@ export const useTransactionStore = create((rawSet, get) => {
 
   createTransfer: async ({ date, amount, fromAccountId, toAccountId, memo = '' }) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
     if (!fromAccountId || !toAccountId) {
       return { success: false, error: 'Both accounts are required' }
@@ -1323,9 +1307,7 @@ export const useTransactionStore = create((rawSet, get) => {
       return { success: false, error: 'Split amounts must equal the transaction amount' }
     }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     await supabase.from('transaction_splits').delete().eq('transaction_id', transactionId)
@@ -1713,9 +1695,7 @@ export const useTransactionStore = create((rawSet, get) => {
     const problem = validateMatch(inflow, clean, state.transactions)
     if (problem) return { success: false, error: problem }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const { error: delError } = await supabase
@@ -1773,9 +1753,7 @@ export const useTransactionStore = create((rawSet, get) => {
     }
     if (!supabase) return { success: false, error: 'Supabase not configured' }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     let group = get().categories.find(

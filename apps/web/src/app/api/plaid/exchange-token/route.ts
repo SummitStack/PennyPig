@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     const auth = await requireAuthedClient(request)
     if (auth.error) return auth.error
 
-    const { user, supabase } = auth
+    const { user, supabase, ownerId } = auth
     await ensureUserProfile(supabase, user)
 
     const { public_token } = await request.json()
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
 
     const plaidAccounts = accountsResult.data.accounts || []
     const accountRows = plaidAccounts.map((account: any) => ({
-      user_id: user.id,
+      user_id: ownerId,
       plaid_item_id: itemRow.id,
       plaid_account_id: account.account_id,
       name: account.name || account.official_name || 'Account',
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     try {
       const result = await syncTransactionsForAccounts(
         supabase,
-        user.id,
+        ownerId,
         accessToken,
         savedAccounts || [],
         { plaidItemId: itemRow.id, stateClient: serviceRoleClient() }
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
       try {
         await recordStartingBalances(
           supabase,
-          user.id,
+          ownerId,
           (savedAccounts || []).map((a: { id: string }) => a.id)
         )
       } catch (startErr) {

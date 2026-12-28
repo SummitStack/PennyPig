@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import MainLayout from '../components/Layout/MainLayout'
 import StartDateSection from '../components/Settings/StartDateSection'
+import SharingSection from '../components/Settings/SharingSection'
 import Icon from '../components/ui/Icon'
 import { useAuthStore } from '../store/authStore'
 import { useTheme } from '../lib/theme'
@@ -68,6 +69,8 @@ export default function SettingsPage() {
             </Link>
           </p>
         </SettingsSection>
+
+        <SharingSection />
 
         <SettingsSection icon="person" title="Account">
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -25,12 +25,12 @@ export async function POST(request: NextRequest) {
         .from('accounts')
         .select('id, plaid_item_id')
         .eq('id', accountId)
-        .eq('user_id', auth.user.id)
+        .eq('user_id', auth.ownerId)
         .maybeSingle()
       if (error || !account?.plaid_item_id) {
         return NextResponse.json({ error: 'That account is not linked to a bank.' }, { status: 404 })
       }
-      updateAccessToken = await getPlaidAccessToken(auth.supabase, account.plaid_item_id, auth.user.id)
+      updateAccessToken = await getPlaidAccessToken(auth.supabase, account.plaid_item_id, auth.ownerId)
       try {
         assertTokenMatchesEnv(updateAccessToken)
       } catch (err) {
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
       const { data: profile } = await auth.supabase
         .from('users')
         .select('preferences')
-        .eq('id', auth.user.id)
+        .eq('id', auth.ownerId)
         .maybeSingle()
       daysRequested = historyDaysFor(
         (profile as { preferences?: { budgetStartMonth?: string } } | null)?.preferences?.budgetStartMonth ?? null,
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       client_name: 'PennyPig',
       language: 'en',
       country_codes: ['US'],
-      user: { client_user_id: auth.user.id },
+      user: { client_user_id: auth.ownerId },
       // Update mode takes the existing access token and no products.
       ...(updateAccessToken
         ? { access_token: updateAccessToken }

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { supabase } from '../lib/supabase'
+import { supabase, getActingUser } from '../lib/supabase'
 import { useTransactionStore } from './transactionStore'
 import { getLeafCategories, isParentCategory, isUnderSavingsGoals } from '../lib/categories'
 import {
@@ -58,9 +58,7 @@ export const useBudgetStore = create((set, get) => ({
   /** Read the chosen start month from the user's profile preferences. */
   loadBudgetStart: async () => {
     if (!supabase) return
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return
     const { data, error } = await supabase.from('users').select('preferences').eq('id', user.id).maybeSingle()
     if (error) return
@@ -76,9 +74,7 @@ export const useBudgetStore = create((set, get) => ({
       set({ budgetStartMonth: value, startChosen: true })
       return { success: true }
     }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
     const { data, error: readError } = await supabase
       .from('users')
@@ -401,9 +397,7 @@ export const useBudgetStore = create((set, get) => ({
 
     if (!supabase) return { success: true }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const { data, error } = await supabase
@@ -472,9 +466,7 @@ export const useBudgetStore = create((set, get) => ({
     { targetType, amount, targetDate = null, percent = null, percentOf = null, repeatMonths = null }
   ) => {
     if (!supabase) return { success: false, error: 'Supabase not configured' }
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getActingUser()
     if (!user) return { success: false, error: 'Not signed in' }
 
     const payload = {

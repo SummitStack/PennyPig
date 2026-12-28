@@ -91,3 +91,16 @@ Applied to project `fnlejvzgcrnwcsxelnqz` via Supabase MCP.
 - `ensure_user_defaults()` seeds the new shape (Home, Utilities with Electric and Internet)
 - Apply before deploying the code: the app adds the rest of the new categories once
   it sees the Home and Utilities groups
+
+## 20261228_account_sharing.sql
+- `account_shares(owner_id, member_id)`: the owner gave the member access to view and edit
+  their budget. One way: the member's own budget stays private
+- `acting_user_id()`: the budget a request acts on. The app sends `x-pennypig-account: <owner id>`
+  while viewing a shared budget; that counts only when the share exists, any other value sees nothing
+- Every row policy now reads `user_id = (select acting_user_id())`; with no header that is
+  `auth.uid()`, so nothing changes for anyone not sharing. `users` select/update follow the same rule
+- RPCs: `share_my_budget(email)` (owner only, refused while viewing someone else's budget),
+  `revoke_budget_share(id)` (owner only), `list_budget_shares()`
+- `upsert_plaid_item` and `get_plaid_access_token` act on the same budget, so a bank linked
+  while viewing a shared budget belongs to its owner
+- Safe to apply before the code ships; the app hides sharing until it's applied

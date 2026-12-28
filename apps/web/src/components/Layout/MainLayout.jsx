@@ -6,6 +6,7 @@ import { useTheme } from '../../lib/theme'
 import Icon from '../ui/Icon'
 import Logo from '../ui/Logo'
 import { PageSkeleton } from '../ui/Skeleton'
+import BudgetSwitcher, { SharedBudgetBanner } from '../Sharing/BudgetSwitcher'
 
 const NAV = [
   { to: '/', label: 'Dashboard', short: 'Home', icon: 'space_dashboard', end: true },
@@ -195,6 +196,7 @@ export default function MainLayout({ children }) {
         <AppNavLink to="/" className="mb-6 px-2 py-1">
           <Logo />
         </AppNavLink>
+        <BudgetSwitcher />
         <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
           {[...NAV, ...MORE_NAV, { to: '/settings', label: 'Settings', icon: 'settings' }].map((item) => {
             const active = isActive(location.pathname, item)
@@ -246,6 +248,7 @@ export default function MainLayout({ children }) {
           <Logo />
         </AppNavLink>
         <div className="flex items-center gap-1">
+          <BudgetSwitcher compact />
           <AppNavLink
             to="/settings"
             aria-label="Settings"
@@ -262,6 +265,7 @@ export default function MainLayout({ children }) {
 
       <main className="lg:pl-56">
         <div className="mx-auto flex w-full max-w-6xl flex-col px-4 pb-28 pt-5 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
+          <SharedBudgetBanner />
           {dataReady ? children : <PageSkeleton />}
         </div>
       </main>
