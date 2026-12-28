@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore'
 import AuthShell, { FormError } from '../components/Auth/AuthShell'
 import EmailLinkSignIn from '../components/Auth/EmailLinkSignIn'
 import PasswordInput from '../components/Auth/PasswordInput'
+import { isAppStale } from '../lib/appVersion'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -20,7 +21,15 @@ export default function LoginPage() {
     e.preventDefault()
     setIsSubmitting(true)
     const result = await signIn(email, password)
-    if (result.success) navigate('/')
+    if (result.success) {
+      // A tab left open across a deploy still runs the old app. Reload into
+      // the new one now that the session is saved.
+      if (await isAppStale()) {
+        window.location.assign('/')
+        return
+      }
+      navigate('/')
+    }
     setIsSubmitting(false)
   }
 

@@ -87,3 +87,17 @@ describe('helpers', () => {
     expect(shortEmail('alison.gallup.ag@gmail.com')).toBe('alison.gallup.ag')
   })
 })
+
+import { buildIsStale } from '../src/lib/appVersion'
+
+describe('buildIsStale', () => {
+  it('flags a tab running an older deploy', () => {
+    expect(buildIsStale('abc', 'def')).toBe(true)
+    expect(buildIsStale('abc', 'abc')).toBe(false)
+  })
+  it('never flags local builds or unknown versions', () => {
+    expect(buildIsStale('dev', 'def')).toBe(false)
+    expect(buildIsStale('abc', 'dev')).toBe(false)
+    expect(buildIsStale('abc', undefined)).toBe(false)
+  })
+})

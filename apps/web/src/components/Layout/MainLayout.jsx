@@ -6,7 +6,8 @@ import { useTheme } from '../../lib/theme'
 import Icon from '../ui/Icon'
 import Logo from '../ui/Logo'
 import { PageSkeleton } from '../ui/Skeleton'
-import BudgetSwitcher, { SharedBudgetBanner } from '../Sharing/BudgetSwitcher'
+import BudgetSwitcher, { SharedBudgetBanner, useBudgetChoices } from '../Sharing/BudgetSwitcher'
+import UpdateBanner from '../ui/UpdateBanner'
 
 const NAV = [
   { to: '/', label: 'Dashboard', short: 'Home', icon: 'space_dashboard', end: true },
@@ -77,6 +78,8 @@ function UserMenu({ placement = 'down' }) {
   const [theme, setTheme] = useTheme()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  const { choices } = useBudgetChoices()
+  const switchBudget = useAuthStore((s) => s.switchBudget)
 
   useEffect(() => {
     if (!open) return
@@ -143,6 +146,30 @@ function UserMenu({ placement = 'down' }) {
             <p className="eyebrow">Signed in as</p>
             <p className="mt-0.5 truncate text-body-sm text-on-surface">{email}</p>
           </div>
+          {choices.length > 1 && (
+            <>
+              <div className="my-1 h-px bg-border-hairline" />
+              <p className="eyebrow px-2.5 pb-1 pt-1.5">Switch budget</p>
+              {choices.map((c) => (
+                <button
+                  key={c.ownerId}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={c.active}
+                  onClick={() => {
+                    setOpen(false)
+                    if (!c.active) switchBudget(c.ownerId)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body-sm text-on-surface hover:bg-surface-container"
+                  data-testid="menu-switch-budget"
+                >
+                  <Icon name={c.own ? 'person' : 'group'} className="text-[18px] text-on-surface-variant" />
+                  <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                  {c.active && <Icon name="check" className="text-[16px] text-primary" />}
+                </button>
+              ))}
+            </>
+          )}
           <div className="my-1 h-px bg-border-hairline" />
           <button
             type="button"
@@ -265,6 +292,7 @@ export default function MainLayout({ children }) {
 
       <main className="lg:pl-56">
         <div className="mx-auto flex w-full max-w-6xl flex-col px-4 pb-28 pt-5 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
+          <UpdateBanner />
           <SharedBudgetBanner />
           {dataReady ? children : <PageSkeleton />}
         </div>
