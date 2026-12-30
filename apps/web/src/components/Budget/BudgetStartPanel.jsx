@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { useBudgetStore } from '../../store/budgetStore'
+import { useBudgetStore, useInitialBudgetLeft } from '../../store/budgetStore'
 import { useTransactionStore } from '../../store/transactionStore'
 import { openingFunds } from '../../lib/budgetMath'
 import { currentMonthKey, earliestMonth, formatMonthLabel, money, todayLocal } from '../../lib/money'
 import { startIsBeyondPlaid, startMonthChoices } from '../../lib/startDate'
 import { ModalBackdrop, modalPanel } from '../ui/Modal'
 import Icon from '../ui/Icon'
-import { openingMonth } from '../../lib/txnKinds'
+import { INITIAL_BUDGET, openingMonth } from '../../lib/txnKinds'
 
 function firstOfMonth(month) {
   return new Date(`${month}-01T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -42,7 +42,7 @@ export function StartModal({ initial, onClose, onSaved, intro = null }) {
     setBusy(false)
     if (result?.success === false) setError(result.error || 'Could not save')
     else {
-      onSaved?.()
+      onSaved?.(month === 'all' ? null : month)
       onClose()
     }
   }
@@ -61,7 +61,7 @@ export function StartModal({ initial, onClose, onSaved, intro = null }) {
         {intro && <p className="mt-1 text-body-sm text-on-surface">{intro}</p>}
         <p className="mt-1 text-body-sm text-on-surface-variant">
           PennyPig ignores everything before this date: it stays out of your budget, reports, stats and transaction list.
-          What your budget accounts hold that day becomes money to assign.
+          What your budget accounts hold that day goes in your {INITIAL_BUDGET}, to assign before the first month.
         </p>
 
         <label htmlFor="bs-month" className="mt-4 block text-label-md font-medium text-on-surface">
@@ -141,12 +141,16 @@ export default function BudgetStartPanel({ onGoToMonth = null }) {
   const hasOldHistory = transactions.length > 0 && earliestMonth(transactions) < thisMonth
 
   const monthZero = startMonth ? openingMonth(startMonth) : null
+  const initialLeft = useInitialBudgetLeft()
+  const hasInitialLeft = initialLeft !== null && initialLeft > 0.005
   let body = null
   let jump = null
   if (startMonth && viewing === monthZero) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
-        Month 0, before your {firstOfMonth(startMonth)} start. Assign what your accounts held that day; it isn't income.
+        Only the money your accounts already held on {firstOfMonth(startMonth)}. What you assign here is each
+        category&rsquo;s Available going into {formatMonthLabel(startMonth)}. It isn&rsquo;t income or spending, and it
+        doesn&rsquo;t change your default budget.
       </p>
     )
     jump = { month: startMonth, label: `Go to ${formatMonthLabel(startMonth)}` }
@@ -156,13 +160,22 @@ export default function BudgetStartPanel({ onGoToMonth = null }) {
         This month is before your start date, {firstOfMonth(startMonth)}, so nothing here counts.
       </p>
     )
+  } else if (startMonth && viewing === startMonth && hasInitialLeft) {
+    body = (
+      <p className="text-body-sm text-on-surface" data-testid="initial-budget-left">
+        {money(initialLeft)} you already had on {firstOfMonth(startMonth)} is still unassigned. Give it a job in your{' '}
+        {INITIAL_BUDGET} or here.
+      </p>
+    )
+    jump = { month: monthZero, label: INITIAL_BUDGET }
   } else if (startMonth) {
     body = (
       <p className="text-body-sm text-on-surface-variant">
-        Starts {firstOfMonth(startMonth)}. Older transactions are ignored, and what your accounts held then is in Starting balances.
+        Starts {firstOfMonth(startMonth)}. Older transactions are ignored, and what your accounts held then is in your{' '}
+        {INITIAL_BUDGET}.
       </p>
     )
-    jump = { month: monthZero, label: 'Starting balances' }
+    jump = { month: monthZero, label: INITIAL_BUDGET }
   } else if (hasOldHistory) {
     body = (
       <p className="text-body-sm text-on-surface">
@@ -204,7 +217,14 @@ export default function BudgetStartPanel({ onGoToMonth = null }) {
           {startMonth ? 'Change' : 'Pick a start date'}
         </button>
       </div>
-      {open && <StartModal initial={startMonth || thisMonth} onClose={() => setOpen(false)} />}
+      {open && (
+        <StartModal
+          initial={startMonth || thisMonth}
+          onClose={() => setOpen(false)}
+          // A new start date opens its Initial budget, where the money you already had gets assigned.
+          onSaved={(month) => month && onGoToMonth?.(openingMonth(month))}
+        />
+      )}
     </div>
   )
 }

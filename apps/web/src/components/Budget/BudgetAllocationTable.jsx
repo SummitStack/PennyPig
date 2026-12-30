@@ -508,7 +508,8 @@ export default function BudgetAllocationTable() {
   const toggleGroup = useBudgetStore((state) => state.toggleGroup)
   const currentMonth = useBudgetStore((state) => state.currentMonth)
   const budgetStartMonth = useBudgetStore((state) => state.budgetStartMonth)
-  // Month 0 has no month before it to copy from.
+  // The Initial budget (month 0) is only for assigning the money you already
+  // had: no income, targets, defaults or month before it to copy from.
   const isMonthZero = Boolean(budgetStartMonth) && currentMonth === openingMonth(budgetStartMonth)
 
   const [manageMode, setManageMode] = useState(false)
@@ -1018,32 +1019,34 @@ export default function BudgetAllocationTable() {
               </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={handleToggleDefaults}
-            disabled={toolbarBusy}
-            className="btn btn-secondary btn-sm"
-          >
-            Edit defaults
-          </button>
           {!isMonthZero && (
-            <button
-              type="button"
-              onClick={handleCopyLastMonth}
-              disabled={toolbarBusy}
-              className="btn btn-secondary btn-sm"
-            >
-              Copy last month
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleToggleDefaults}
+                disabled={toolbarBusy}
+                className="btn btn-secondary btn-sm"
+              >
+                Edit defaults
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyLastMonth}
+                disabled={toolbarBusy}
+                className="btn btn-secondary btn-sm"
+              >
+                Copy last month
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoAssign}
+                disabled={toolbarBusy}
+                className="btn btn-secondary btn-sm"
+              >
+                Auto-Assign underfunded
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={handleAutoAssign}
-            disabled={toolbarBusy}
-            className="btn btn-secondary btn-sm"
-          >
-            Auto-Assign underfunded
-          </button>
           <button
             type="button"
             onClick={() => setMoveModal({})}
@@ -1129,12 +1132,20 @@ export default function BudgetAllocationTable() {
         </div>
         <div className="col-span-3 sm:col-span-2 text-center">{editingDefaults ? 'Default' : 'Assigned'}</div>
         <div className="hidden sm:block sm:col-span-2 text-center">Activity</div>
-        <div className="col-span-3 sm:col-span-2 text-right" title="Left in category this month">
+        <div
+          className="col-span-3 sm:col-span-2 text-right"
+          title={
+            isMonthZero
+              ? `Carries into ${formatMonthLabel(budgetStartMonth)}`
+              : 'Left in category this month'
+          }
+        >
           Available
         </div>
       </div>
 
-      {/* Income: expected vs received so leftovers can be assigned below */}
+      {/* Income: expected vs received so leftovers can be assigned below. The Initial budget has no income. */}
+      {!isMonthZero && (
       <div className="mb-1 flex flex-col border-b border-border-hairline pb-1">
         <div className="grid grid-cols-12 items-center rounded-md bg-surface-container py-1.5">
           <div className="col-span-6 flex items-center gap-1 pl-0 sm:col-span-6">
@@ -1231,6 +1242,7 @@ export default function BudgetAllocationTable() {
           )
         })}
       </div>
+      )}
 
       <DndContext
         sensors={sensors}

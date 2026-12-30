@@ -33,12 +33,23 @@ export function offReport(txn) {
   return isStartingBalance(txn) || Boolean(txn.offReport)
 }
 
+/** What month 0 is called on screen. */
+export const INITIAL_BUDGET = 'Initial budget'
+
 /**
- * Month 0: the month before the budget's start date, where what the accounts
- * held on the start date gets assigned. Null without a start date.
+ * Month 0, the Initial budget: a page just before the budget's start month
+ * where the money the accounts already held on the start date gets assigned,
+ * and nothing else happens. What's assigned there is each category's
+ * Available going into the start month. It's never income or spending, and
+ * never feeds the default budget. Null without a start date.
  */
 export function openingMonth(startMonth) {
   return startMonth ? shiftMonth(startMonth, -1) : null
+}
+
+/** True when `month` (YYYY-MM) is the Initial budget for this start month. */
+export function isOpeningMonth(month, startMonth) {
+  return Boolean(startMonth) && month === openingMonth(startMonth)
 }
 
 /** Where month 0's assignments are saved (budgets.month_year), so they never mix with a real month. */

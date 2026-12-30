@@ -3,7 +3,7 @@
  * from. It lives in the budgets table under month_year 'default', so it never
  * mixes with a real month and needs no new table.
  *
- * - First built from the initial budget (the start month, or the first month
+ * - First built from the first real month's budget (the start month, or the first month
  *   with assignments when the budget uses all history).
  * - A month from the current calendar month on, opened with nothing assigned
  *   yet, is filled from it.
@@ -32,10 +32,10 @@ export function splitDefaultRows(rows) {
 }
 
 /**
- * The month the initial budget was made in: the start month when one is
+ * The first real month of the budget: the start month when one is
  * chosen, otherwise the first calendar month that has assignments.
  */
-export function initialBudgetMonth(budgetsByMonth, startMonth = null) {
+export function firstBudgetMonth(budgetsByMonth, startMonth = null) {
   if (startMonth && MONTH_RE.test(startMonth)) return startMonth
   const months = Object.keys(budgetsByMonth || {})
     .filter((key) => isMonthKey(key))

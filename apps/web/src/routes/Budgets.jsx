@@ -12,7 +12,7 @@ import GigIncomePanel from '../components/Budget/GigIncomePanel'
 import PaydayPlanPanel from '../components/Budget/PaydayPlan'
 import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import StartingBalancesPanel from '../components/Budget/StartingBalancesPanel'
-import { openingMonth } from '../lib/txnKinds'
+import { INITIAL_BUDGET, openingMonth } from '../lib/txnKinds'
 import Icon from '../components/ui/Icon'
 import Amount from '../components/ui/Amount'
 import { formatMonthLabel, shiftMonth, money } from '../lib/money'
@@ -43,7 +43,8 @@ export default function BudgetsPage() {
   const owedBack = useOwedBack()
   const hasLinked = linkedPlaidAccounts(accounts).length > 0
   const startMonth = useBudgetStore((state) => state.budgetStartMonth)
-  // Month 0 is the month before the start date: where starting balances get assigned.
+  // Month 0, the Initial budget, sits just before the start month: you only
+  // assign the money your accounts already held on the start date there.
   const monthZero = startMonth ? openingMonth(startMonth) : null
   const isMonthZero = Boolean(monthZero) && currentMonth === monthZero
 
@@ -104,7 +105,7 @@ export default function BudgetsPage() {
               <Icon name="chevron_left" className="text-[22px]" />
             </button>
             <h1 className="min-w-[10.5rem] text-center font-display text-headline-lg text-on-surface" data-testid="budget-month-title">
-              {isMonthZero ? 'Starting balances' : monthName}
+              {isMonthZero ? INITIAL_BUDGET : monthName}
             </h1>
             <button
               type="button"
@@ -115,6 +116,11 @@ export default function BudgetsPage() {
               <Icon name="chevron_right" className="text-[22px]" />
             </button>
           </div>
+          {isMonthZero && (
+            <p className="text-center text-label-md text-on-surface-variant" data-testid="initial-budget-subtitle">
+              Before {formatMonthLabel(startMonth)}
+            </p>
+          )}
         </div>
 
         <div
@@ -141,7 +147,7 @@ export default function BudgetsPage() {
                 : zero
                   ? 'Every dollar has a job'
                   : isMonthZero
-                    ? 'Give your starting balances a job'
+                    ? 'Give the money you already had a job'
                     : 'Give these dollars a job'}
             </div>
             {owedBack > 0 && (

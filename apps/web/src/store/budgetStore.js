@@ -15,12 +15,12 @@ import {
 import { availableStatus, targetFunded, targetShortfall } from '../lib/targetStatus'
 import { gigIncomeForMonth } from '../lib/gigIncome'
 import { owedAt } from '../lib/reimbursements'
-import { budgetKey } from '../lib/txnKinds'
+import { budgetKey, isOpeningMonth, openingMonth } from '../lib/txnKinds'
 import {
   DEFAULT_BUDGET_KEY,
   defaultRowsFor,
   defaultsFromMonth,
-  initialBudgetMonth,
+  firstBudgetMonth,
   shouldFillFromDefaults,
   splitDefaultRows,
 } from '../lib/defaultBudget'
@@ -319,7 +319,7 @@ export const useBudgetStore = create((set, get) => ({
   },
 
   /**
-   * Build the default budget from the initial budget, once: the start month's
+   * Build the default budget from the first month's budget, once: the start month's
    * assignments (or the first month with any). Skipped when a default budget
    * is already saved, even an all-zero one, or when `exceptMonth` is itself
    * the initial month. Returns the defaults.
@@ -341,7 +341,7 @@ export const useBudgetStore = create((set, get) => ({
         budgetsByMonth[row.month_year][row.category_id] = Number(row.amount) || 0
       }
     }
-    const initial = initialBudgetMonth(budgetsByMonth, get().budgetStartMonth)
+    const initial = firstBudgetMonth(budgetsByMonth, get().budgetStartMonth)
     if (!initial || initial === exceptMonth) return get().defaults
     const amounts = defaultsFromMonth(budgetsByMonth[initial])
     if (!Object.keys(amounts).length) return get().defaults
@@ -389,7 +389,7 @@ export const useBudgetStore = create((set, get) => ({
     return Number(get().defaults[categoryId] || 0)
   },
 
-  /** Turn editing of the default budget on or off (builds it from the initial budget first). */
+  /** Turn editing of the default budget on or off (builds it from the first month's budget first). */
   setEditingDefaults: async (on) => {
     if (on) await get()._seedDefaults()
     set({ editingDefaults: Boolean(on) })
@@ -419,7 +419,7 @@ export const useBudgetStore = create((set, get) => ({
   saveMonthAsDefault: async () => {
     const month = get().currentMonth
     const key = get()._key(month)
-    if (key !== month) return { success: false, error: 'Starting balances can’t be the default budget.' }
+    if (key !== month) return { success: false, error: 'The Initial budget can’t be the default budget.' }
     const user = supabase ? await getActingUser() : { id: null }
     if (!user) return { success: false, error: 'Not signed in' }
     const amounts = get().budgets[key] || {}
@@ -442,7 +442,7 @@ export const useBudgetStore = create((set, get) => ({
   applyDefaultsToMonth: async ({ onlyEmpty = false } = {}) => {
     const month = get().currentMonth
     const key = get()._key(month)
-    if (key !== month) return { success: false, error: 'Starting balances don’t use the default budget.' }
+    if (key !== month) return { success: false, error: 'The Initial budget doesn’t use the default budget.' }
     const defaults = await get()._seedDefaults({ exceptMonth: month })
     if (!Object.values(defaults).some((v) => Number(v) !== 0)) {
       return { success: false, error: 'No default budget yet. Use “Save as default” or “Edit defaults” first.' }
@@ -790,6 +790,8 @@ export const useBudgetStore = create((set, get) => ({
   getTargetFundingFor: (categoryId, month = get().currentMonth) => {
     const target = get().targets[categoryId]
     if (!target) return { needed: 0, funded: 0, hasTarget: false }
+    // Targets are monthly. The Initial budget isn't a month, so no target applies there.
+    if (isOpeningMonth(month, get().budgetStartMonth)) return { needed: 0, funded: 0, hasTarget: false }
     const categories = useTransactionStore.getState().categories || []
     const cat = categories.find((c) => c.id === categoryId)
     const needed = targetNeededForMonth(target, month, get()._incomeContext(month))
@@ -951,6 +953,26 @@ export function useOwedBack() {
     () => owedAt(transactions, currentMonth, { fromMonth: startMonth }),
     [transactions, currentMonth, startMonth]
   )
+}
+
+/**
+ * Ready to assign left in the Initial budget (month 0): the money the accounts
+ * held on the start date that hasn't been given a job yet. Null without a
+ * start date.
+ */
+export function useInitialBudgetLeft() {
+  const budgets = useBudgetStore((s) => s.budgets)
+  const transactions = useTransactionStore((s) => s.transactions)
+  const categories = useTransactionStore((s) => s.categories)
+  const splits = useTransactionStore((s) => s.splits)
+  const accounts = useTransactionStore((s) => s.accounts)
+  const startMonth = useBudgetStore((s) => s.budgetStartMonth)
+  return useMemo(() => {
+    if (!startMonth) return null
+    const ctx = useBudgetStore.getState()._context()
+    return computeReadyToAssign({ ...ctx, month: openingMonth(startMonth) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [budgets, transactions, categories, splits, accounts, startMonth])
 }
 
 export function useReadyToAssign() {

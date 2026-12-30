@@ -3,7 +3,7 @@ import {
   DEFAULT_BUDGET_KEY,
   defaultRowsFor,
   defaultsFromMonth,
-  initialBudgetMonth,
+  firstBudgetMonth,
   isMonthKey,
   shouldFillFromDefaults,
   splitDefaultRows,
@@ -24,7 +24,7 @@ describe('default budget', () => {
     expect(months).toHaveLength(1)
   })
 
-  it('finds the initial budget month: the start month, else the first month with amounts', () => {
+  it('finds the first budget month: the start month, else the first month with amounts', () => {
     const budgets = {
       'opening:2026-11': { a: 100 },
       '2026-10': { a: 0 },
@@ -32,9 +32,9 @@ describe('default budget', () => {
       '2026-12': { a: 60 },
       default: { a: 1 },
     }
-    expect(initialBudgetMonth(budgets, '2026-12')).toBe('2026-12')
-    expect(initialBudgetMonth(budgets, null)).toBe('2026-11')
-    expect(initialBudgetMonth({}, null)).toBe(null)
+    expect(firstBudgetMonth(budgets, '2026-12')).toBe('2026-12')
+    expect(firstBudgetMonth(budgets, null)).toBe('2026-11')
+    expect(firstBudgetMonth({}, null)).toBe(null)
   })
 
   it('builds defaults from the non-zero amounts of a month', () => {

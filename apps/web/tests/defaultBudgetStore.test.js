@@ -84,7 +84,7 @@ const amounts = (month) =>
   Object.fromEntries(db.budgets.filter((r) => r.month_year === month).map((r) => [r.category_id, r.amount]))
 
 describe('default budget in the store', () => {
-  it('starts a new month from the initial budget', async () => {
+  it("starts a new month from the first month's budget", async () => {
     await useBudgetStore.getState().loadBudgets('2027-01')
     expect(amounts('default')).toEqual({ rent: 1500, food: 600 })
     expect(amounts('2027-01')).toEqual({ rent: 1500, food: 600 })
