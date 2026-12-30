@@ -21,6 +21,7 @@ export default function MonthClosePanel() {
   const setCurrentMonth = useBudgetStore((s) => s.setCurrentMonth)
   const loadBudgets = useBudgetStore((s) => s.loadBudgets)
   const copyFromLastMonth = useBudgetStore((s) => s.copyFromLastMonth)
+  const applyDefaultsToMonth = useBudgetStore((s) => s.applyDefaultsToMonth)
   const getReadyToAssign = useBudgetStore((s) => s.getReadyToAssign)
   const budgets = useBudgetStore((s) => s.budgets)
   const transactions = useTransactionStore((s) => s.transactions)
@@ -76,16 +77,21 @@ export default function MonthClosePanel() {
       markMonthClosed(budgetOwnerId, currentMonth, true)
       setCurrentMonth(nextMonth)
       await loadBudgets(nextMonth)
+      let note = `Moved to ${nextLabel}.`
       if (copyForward) {
-        const result = await copyFromLastMonth()
-        if (!result.success) throw new Error(result.error || 'Copy failed')
+        // Start the next month from the default budget, not from this month's
+        // adjustments. Categories already set next month keep their amounts.
+        const result = await applyDefaultsToMonth({ onlyEmpty: true })
+        if (result.success) {
+          note = `Moved to ${nextLabel}, starting from your default budget.`
+        } else {
+          const copied = await copyFromLastMonth()
+          if (!copied.success) throw new Error(copied.error || 'Copy failed')
+          note = `Moved to ${nextLabel} and copied last month’s assigned amounts (no default budget yet).`
+        }
       }
       setClosedTick((n) => n + 1)
-      setMessage(
-        copyForward
-          ? `Moved to ${nextLabel} and copied last month’s assigned amounts.`
-          : `Moved to ${nextLabel}.`
-      )
+      setMessage(note)
     } catch (err) {
       setMessage(err.message || 'Could not advance month')
     } finally {
@@ -154,7 +160,7 @@ export default function MonthClosePanel() {
           className="flex w-full items-center justify-center gap-space-sm rounded-lg bg-primary px-space-md py-2 text-label-md font-semibold text-on-primary disabled:opacity-50"
         >
           <Icon name="content_copy" className="text-[16px]" />
-          Close &amp; copy to {nextLabel}
+          Close &amp; start {nextLabel} from defaults
         </button>
         <button
           type="button"

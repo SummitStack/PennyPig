@@ -481,6 +481,15 @@ export default function BudgetAllocationTable() {
   const getTotalActivity = useBudgetStore((state) => state.getTotalActivity)
   const getTotalAvailable = useBudgetStore((state) => state.getTotalAvailable)
   const copyFromLastMonth = useBudgetStore((state) => state.copyFromLastMonth)
+  const editingDefaults = useBudgetStore((state) => state.editingDefaults)
+  const setEditingDefaults = useBudgetStore((state) => state.setEditingDefaults)
+  const getDefaultFor = useBudgetStore((state) => state.getDefaultFor)
+  const updateDefault = useBudgetStore((state) => state.updateDefault)
+  const saveMonthAsDefault = useBudgetStore((state) => state.saveMonthAsDefault)
+  const applyDefaultsToMonth = useBudgetStore((state) => state.applyDefaultsToMonth)
+  const filledFromDefaults = useBudgetStore((state) => state.filledFromDefaults)
+  // Re-render when the default budget changes while it's being edited.
+  useBudgetStore((state) => state.defaults)
   const autoAssignUnderfunded = useBudgetStore((state) => state.autoAssignUnderfunded)
   const moveMoney = useBudgetStore((state) => state.moveMoney)
   const coverOverspending = useBudgetStore((state) => state.coverOverspending)
@@ -562,7 +571,7 @@ export default function BudgetAllocationTable() {
     if (children.length > 0) {
       return children.reduce((sum, child) => sum + draftBudgetedFor(child.id), 0)
     }
-    return getBudgetedFor(categoryId)
+    return editingDefaults ? getDefaultFor(categoryId) : getBudgetedFor(categoryId)
   }
 
   // Always use store activity so direct group-tagged spend + children roll up.
@@ -694,8 +703,40 @@ export default function BudgetAllocationTable() {
 
   const handleSaveBudget = async (categoryId) => {
     const amount = parseFloat(editValue) || 0
-    await updateBudget(categoryId, amount)
+    const result = editingDefaults
+      ? await updateDefault(categoryId, amount)
+      : await updateBudget(categoryId, amount)
+    if (result && !result.success) setFlash(result.error || 'Save failed')
     setEditingCell(null)
+  }
+
+  const handleSaveAsDefault = async () => {
+    if (!window.confirm('Make this month’s assigned amounts the default budget? New months start from it; months already started keep theirs.')) return
+    setToolbarBusy(true)
+    const result = await saveMonthAsDefault()
+    setToolbarBusy(false)
+    setFlash(result?.success ? 'Saved this month as your default budget' : result?.error || 'Save failed')
+  }
+
+  const handleUseDefaults = async () => {
+    if (!window.confirm('Set this month’s assigned amounts to your default budget? Amounts you changed this month are replaced.')) return
+    setToolbarBusy(true)
+    const result = await applyDefaultsToMonth()
+    setToolbarBusy(false)
+    setFlash(result?.success ? 'This month now uses your default budget' : result?.error || 'Could not apply defaults')
+  }
+
+  // Leaving the budget page ends default editing, so a later visit shows the month.
+  useEffect(() => () => {
+    useBudgetStore.setState({ editingDefaults: false })
+  }, [])
+
+  const handleToggleDefaults = async () => {
+    setEditingCell(null)
+    setToolbarBusy(true)
+    await setEditingDefaults(!editingDefaults)
+    setToolbarBusy(false)
+    setFlash(null)
   }
 
   const enterManageMode = () => {
@@ -937,8 +978,54 @@ export default function BudgetAllocationTable() {
         </div>
       )}
 
-      {!manageMode && (
+      {!manageMode && editingDefaults && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5">
+          <p className="text-label-md text-on-surface">
+            Editing your default budget. Each new month starts from these amounts; months
+            already started keep theirs. Activity and Available still show this month.
+          </p>
+          <button type="button" onClick={handleToggleDefaults} disabled={toolbarBusy} className="btn btn-primary btn-sm">
+            Done
+          </button>
+        </div>
+      )}
+
+      {!manageMode && !editingDefaults && !isMonthZero && filledFromDefaults[currentMonth] && (
+        <p className="mb-2 text-label-md text-on-surface-variant">
+          This month started from your default budget. Changes here stay in this month.
+        </p>
+      )}
+
+      {!manageMode && !editingDefaults && (
         <div className="mb-2 flex flex-wrap items-center gap-1">
+          {!isMonthZero && (
+            <>
+              <button
+                type="button"
+                onClick={handleUseDefaults}
+                disabled={toolbarBusy}
+                className="btn btn-secondary btn-sm"
+              >
+                Use default budget
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAsDefault}
+                disabled={toolbarBusy}
+                className="btn btn-secondary btn-sm"
+              >
+                Save as default
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleDefaults}
+            disabled={toolbarBusy}
+            className="btn btn-secondary btn-sm"
+          >
+            Edit defaults
+          </button>
           {!isMonthZero && (
             <button
               type="button"
@@ -1040,7 +1127,7 @@ export default function BudgetAllocationTable() {
             <Icon name="edit" className="text-[14px]" />
           </button>
         </div>
-        <div className="col-span-3 sm:col-span-2 text-center">Assigned</div>
+        <div className="col-span-3 sm:col-span-2 text-center">{editingDefaults ? 'Default' : 'Assigned'}</div>
         <div className="hidden sm:block sm:col-span-2 text-center">Activity</div>
         <div className="col-span-3 sm:col-span-2 text-right" title="Left in category this month">
           Available
@@ -1093,7 +1180,7 @@ export default function BudgetAllocationTable() {
           </p>
         )}
         {incomeOpen && incomeLeaves.map((cat) => {
-          const expected = getBudgetedFor(cat.id)
+          const expected = editingDefaults ? getDefaultFor(cat.id) : getBudgetedFor(cat.id)
           const received = getIncomeActivityFor(cat.id)
           const extra = getIncomeAvailableFor(cat.id)
           return (

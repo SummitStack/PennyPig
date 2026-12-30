@@ -7,7 +7,7 @@
  * category they delete stays deleted.
  */
 
-export const CATEGORY_SEED_VERSION = 2
+export const CATEGORY_SEED_VERSION = 3
 
 const C = {
   needs: '#34d399',
@@ -32,7 +32,12 @@ export const SEED_GROUPS = [
  */
 export const REQUIRED_GROUPS = ['Home', 'Utilities', 'Transportation']
 
-/** group name (or 'Savings Goals', or 'Income') → leaves added in version 2. */
+/**
+ * group name (or 'Savings Goals', or 'Income') → leaves. The fifth value is
+ * the seed version that added the leaf (2 when left out), so a budget that
+ * already ran an older seed only gets the newer leaves, and a version 2
+ * category the user deleted stays deleted.
+ */
 export const SEED_LEAVES = [
   ['Home', 'Home Repairs', '🔧', 112],
   ['Home', 'Home Insurance', '🛡️', 113],
@@ -72,11 +77,12 @@ export const SEED_LEAVES = [
   ['Giving', 'Holidays', '🎄', 243],
   ['Savings Goals', 'Investing', '📈', 313],
   ['Savings Goals', 'Next Car', '🚗', 314],
+  ['Savings Goals', 'College Savings', '🎓', 315, 3],
   ['Work', 'Work Expenses', '🧳', 411],
   ['Taxes & Fees', 'Taxes', '🏛️', 421],
   ['Taxes & Fees', 'Bank Fees', '🏦', 422],
   ['Income', 'Bonus', '🎉', 104],
-].map(([group, name, emoji, sort]) => ({ group, name, emoji, sort }))
+].map(([group, name, emoji, sort, since = 2]) => ({ group, name, emoji, sort, since }))
 
 const key = (name) => String(name || '').trim().toLowerCase()
 
@@ -85,7 +91,9 @@ const key = (name) => String(name || '').trim().toLowerCase()
  * leaves (need the groups' ids). `categories` are rows as the app maps them
  * ({ id, name, type, parentId, isSystem }). Names already in use are skipped.
  */
-export function seedGroupRows(categories, userId) {
+export function seedGroupRows(categories, userId, fromVersion = 0) {
+  // Every group came with version 2.
+  if (fromVersion >= 2) return []
   const byName = new Map((categories || []).map((c) => [key(c.name), c]))
   const rows = []
   for (const g of SEED_GROUPS) {
@@ -107,10 +115,11 @@ export function seedGroupRows(categories, userId) {
   return rows
 }
 
-export function seedLeafRows(categories, userId) {
+export function seedLeafRows(categories, userId, fromVersion = 0) {
   const byName = new Map((categories || []).map((c) => [key(c.name), c]))
   const rows = []
   for (const leaf of SEED_LEAVES) {
+    if (leaf.since <= fromVersion) continue
     if (byName.has(key(leaf.name))) continue
     const income = leaf.group === 'Income'
     const parent = income ? null : byName.get(key(leaf.group))
@@ -143,7 +152,8 @@ function mapRow(row) {
  */
 export async function seedCategoryCatalog(supabase, userId, preferences) {
   if (!supabase || !userId) return 0
-  if (Number(preferences?.categorySeedVersion || 0) >= CATEGORY_SEED_VERSION) return 0
+  const fromVersion = Number(preferences?.categorySeedVersion || 0)
+  if (fromVersion >= CATEGORY_SEED_VERSION) return 0
   const read = async () => {
     const { data, error } = await supabase.from('categories').select('id, name, type, parent_id, color').eq('user_id', userId)
     if (error) throw error
@@ -154,7 +164,7 @@ export async function seedCategoryCatalog(supabase, userId, preferences) {
     const before = await read()
     const names = new Set(before.map((c) => key(c.name)))
     if (!REQUIRED_GROUPS.every((g) => names.has(key(g)))) return 0
-    const groups = seedGroupRows(before, userId)
+    const groups = seedGroupRows(before, userId, fromVersion)
     if (groups.length) {
       const { error } = await supabase
         .from('categories')
@@ -162,7 +172,7 @@ export async function seedCategoryCatalog(supabase, userId, preferences) {
       if (error) throw error
       added += groups.length
     }
-    const leaves = seedLeafRows(await read(), userId)
+    const leaves = seedLeafRows(await read(), userId, fromVersion)
     if (leaves.length) {
       const { error } = await supabase
         .from('categories')

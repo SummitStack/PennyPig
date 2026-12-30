@@ -34,7 +34,7 @@ export const DEFAULT_LEAVES_BY_GROUP = {
   Work: ['Work Expenses'],
   'Taxes & Fees': ['Taxes', 'Bank Fees'],
   'Credit Card Payments': [],
-  'Savings Goals': ['Emergency Fund', 'Vacation', 'Investing', 'Next Car'],
+  'Savings Goals': ['Emergency Fund', 'Vacation', 'Investing', 'Next Car', 'College Savings'],
 }
 
 export const DEFAULT_INCOME_CATEGORIES = [

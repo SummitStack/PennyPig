@@ -16,6 +16,14 @@ import {
 import { gigIncomeForMonth } from '../lib/gigIncome'
 import { owedAt } from '../lib/reimbursements'
 import { budgetKey } from '../lib/txnKinds'
+import {
+  DEFAULT_BUDGET_KEY,
+  defaultRowsFor,
+  defaultsFromMonth,
+  initialBudgetMonth,
+  shouldFillFromDefaults,
+  splitDefaultRows,
+} from '../lib/defaultBudget'
 
 function mapTargetExtras(row) {
   return {
@@ -45,6 +53,13 @@ export const useBudgetStore = create((set, get) => ({
   // budgets[month][categoryId] = amount
   budgets: {},
   budgetIds: {},
+  // Default budget: categoryId -> amount each new month starts from.
+  defaults: {},
+  defaultIds: {},
+  // True while the Assigned column edits the default budget instead of the month.
+  editingDefaults: false,
+  // month -> true when that month was just filled from the default budget.
+  filledFromDefaults: {},
   targets: {}, // categoryId -> target
   expandedGroups: {},
   loading: false,
@@ -129,16 +144,21 @@ export const useBudgetStore = create((set, get) => ({
 
     set({ loading: true, error: null })
     try {
-      const [budgetsRes, targetsRes] = await Promise.all([
+      const [budgetsRes, targetsRes, defaultsRes] = await Promise.all([
         supabase
           .from('budgets')
           .select('id, amount, month_year, category_id, category:categories(id, name)')
           .eq('month_year', key),
         supabase.from('category_targets').select('*'),
+        supabase
+          .from('budgets')
+          .select('id, amount, month_year, category_id')
+          .eq('month_year', DEFAULT_BUDGET_KEY),
       ])
 
       if (budgetsRes.error) throw budgetsRes.error
       if (targetsRes.error) throw targetsRes.error
+      if (!defaultsRes.error) get()._setDefaultRows(defaultsRes.data || [])
 
       const amounts = {}
       const ids = {}
@@ -207,9 +227,232 @@ export const useBudgetStore = create((set, get) => ({
         loading: false,
         hydrated: true,
       })
+
+      // A new month opened with nothing assigned starts from the default budget.
+      await get()._fillFromDefaults(month, (budgetsRes.data || []).length > 0)
     } catch (err) {
       set({ error: err.message, loading: false, hydrated: true })
     }
+  },
+
+  /** Replace the default budget in state with these budgets rows. */
+  _setDefaultRows: (rows) => {
+    const defaults = {}
+    const defaultIds = {}
+    for (const row of rows || []) {
+      if (!row?.category_id) continue
+      defaults[row.category_id] = Number(row.amount) || 0
+      defaultIds[row.category_id] = row.id
+    }
+    set({ defaults, defaultIds })
+  },
+
+  /** Every leaf category id, spending and income. */
+  _leafIds: () => {
+    const categories = useTransactionStore.getState().categories
+    return [
+      ...getLeafCategories(categories, 'expense'),
+      ...getLeafCategories(categories, 'income'),
+    ].map((c) => c.id)
+  },
+
+  /** Upsert budgets rows and put what came back into state. */
+  _saveRows: async (rows, { keepExisting = false } = {}) => {
+    if (!rows.length) return { success: true }
+    if (!supabase) {
+      set((state) => {
+        const budgets = { ...state.budgets }
+        const defaults = { ...state.defaults }
+        for (const r of rows) {
+          if (r.month_year === DEFAULT_BUDGET_KEY) {
+            if (!keepExisting || defaults[r.category_id] === undefined) defaults[r.category_id] = r.amount
+          } else {
+            const month = { ...(budgets[r.month_year] || {}) }
+            if (!keepExisting || !month[r.category_id]) month[r.category_id] = r.amount
+            budgets[r.month_year] = month
+          }
+        }
+        return { budgets, defaults }
+      })
+      return { success: true }
+    }
+    const { error } = await supabase
+      .from('budgets')
+      .upsert(rows, { onConflict: 'user_id,category_id,month_year', ignoreDuplicates: keepExisting })
+    if (error) return { success: false, error: error.message }
+    // Read the keys back, so rows another tab saved first show as they are.
+    const keys = [...new Set(rows.map((r) => r.month_year))]
+    const { data, error: readError } = await supabase
+      .from('budgets')
+      .select('id, amount, month_year, category_id')
+      .in('month_year', keys)
+    if (readError) return { success: false, error: readError.message }
+    const { defaults: defaultRows, months } = splitDefaultRows(data)
+    if (keys.includes(DEFAULT_BUDGET_KEY)) get()._setDefaultRows(defaultRows)
+    set((state) => {
+      const budgets = { ...state.budgets }
+      const budgetIds = { ...state.budgetIds }
+      for (const k of keys) {
+        if (k === DEFAULT_BUDGET_KEY) continue
+        budgets[k] = { ...(budgets[k] || {}) }
+        budgetIds[k] = { ...(budgetIds[k] || {}) }
+      }
+      for (const row of months) {
+        budgets[row.month_year][row.category_id] = Number(row.amount) || 0
+        budgetIds[row.month_year][row.category_id] = row.id
+      }
+      return { budgets, budgetIds }
+    })
+    return { success: true }
+  },
+
+  /**
+   * Build the default budget from the initial budget, once: the start month's
+   * assignments (or the first month with any). Skipped when a default budget
+   * is already saved, even an all-zero one, or when `exceptMonth` is itself
+   * the initial month. Returns the defaults.
+   */
+  _seedDefaults: async ({ exceptMonth = null } = {}) => {
+    if (Object.keys(get().defaultIds).length || Object.keys(get().defaults).length) return get().defaults
+    let budgetsByMonth = get().budgets
+    if (supabase) {
+      const { data, error } = await supabase.from('budgets').select('id, amount, month_year, category_id')
+      if (error) return get().defaults
+      const { defaults: saved, months } = splitDefaultRows(data)
+      if (saved.length) {
+        get()._setDefaultRows(saved)
+        return get().defaults
+      }
+      budgetsByMonth = {}
+      for (const row of months) {
+        if (!budgetsByMonth[row.month_year]) budgetsByMonth[row.month_year] = {}
+        budgetsByMonth[row.month_year][row.category_id] = Number(row.amount) || 0
+      }
+    }
+    const initial = initialBudgetMonth(budgetsByMonth, get().budgetStartMonth)
+    if (!initial || initial === exceptMonth) return get().defaults
+    const amounts = defaultsFromMonth(budgetsByMonth[initial])
+    if (!Object.keys(amounts).length) return get().defaults
+    const user = supabase ? await getActingUser() : { id: null }
+    if (!user) return get().defaults
+    const rows = defaultRowsFor({
+      defaults: amounts,
+      monthKey: DEFAULT_BUDGET_KEY,
+      userId: user.id,
+      categoryIds: get()._leafIds(),
+    })
+    await get()._saveRows(rows, { keepExisting: true })
+    return get().defaults
+  },
+
+  /** Fill a month that has no assignments yet from the default budget. */
+  _fillFromDefaults: async (month, monthHasRows) => {
+    const key = get()._key(month)
+    const base = {
+      month,
+      todayMonth: currentMonthKey(),
+      monthHasRows,
+      isMonthZero: key !== month,
+    }
+    // Checked before seeding too, so a past or already-budgeted month costs nothing.
+    if (!shouldFillFromDefaults({ ...base, defaults: { any: 1 } })) return
+    const defaults = await get()._seedDefaults({ exceptMonth: month })
+    if (!shouldFillFromDefaults({ ...base, defaults })) return
+    const user = supabase ? await getActingUser() : { id: null }
+    if (!user) return
+    const rows = defaultRowsFor({ defaults, monthKey: key, userId: user.id, categoryIds: get()._leafIds() })
+    const result = await get()._saveRows(rows, { keepExisting: true })
+    if (result.success) {
+      set((state) => ({ filledFromDefaults: { ...state.filledFromDefaults, [month]: true } }))
+    }
+  },
+
+  /** Default budget amount for a leaf, or the sum of its children for a group. */
+  getDefaultFor: (categoryId) => {
+    const categories = useTransactionStore.getState().categories
+    const children = categories.filter((c) => c.parentId === categoryId)
+    if (children.length > 0) {
+      return children.reduce((sum, child) => sum + get().getDefaultFor(child.id), 0)
+    }
+    return Number(get().defaults[categoryId] || 0)
+  },
+
+  /** Turn editing of the default budget on or off (builds it from the initial budget first). */
+  setEditingDefaults: async (on) => {
+    if (on) await get()._seedDefaults()
+    set({ editingDefaults: Boolean(on) })
+  },
+
+  /** Set one category's default amount. Months already started keep theirs. */
+  updateDefault: async (categoryId, amount) => {
+    const categories = useTransactionStore.getState().categories
+    if (isParentCategory(categories, categoryId)) {
+      return { success: false, error: 'Budget groups are set via their subcategories.' }
+    }
+    const user = supabase ? await getActingUser() : { id: null }
+    if (!user) return { success: false, error: 'Not signed in' }
+    return get()._saveRows([
+      {
+        user_id: user.id,
+        category_id: categoryId,
+        amount: Number(amount) || 0,
+        period: 'monthly',
+        month_year: DEFAULT_BUDGET_KEY,
+        updated_at: new Date().toISOString(),
+      },
+    ])
+  },
+
+  /** Make the month on screen the default budget, every category included. */
+  saveMonthAsDefault: async () => {
+    const month = get().currentMonth
+    const key = get()._key(month)
+    if (key !== month) return { success: false, error: 'Starting balances can’t be the default budget.' }
+    const user = supabase ? await getActingUser() : { id: null }
+    if (!user) return { success: false, error: 'Not signed in' }
+    const amounts = get().budgets[key] || {}
+    const now = new Date().toISOString()
+    const rows = get()._leafIds().map((id) => ({
+      user_id: user.id,
+      category_id: id,
+      amount: Number(amounts[id] || 0),
+      period: 'monthly',
+      month_year: DEFAULT_BUDGET_KEY,
+      updated_at: now,
+    }))
+    return get()._saveRows(rows)
+  },
+
+  /**
+   * Set the month on screen to the default budget. With `onlyEmpty`, categories
+   * that already have an amount saved this month keep it.
+   */
+  applyDefaultsToMonth: async ({ onlyEmpty = false } = {}) => {
+    const month = get().currentMonth
+    const key = get()._key(month)
+    if (key !== month) return { success: false, error: 'Starting balances don’t use the default budget.' }
+    const defaults = await get()._seedDefaults({ exceptMonth: month })
+    if (!Object.values(defaults).some((v) => Number(v) !== 0)) {
+      return { success: false, error: 'No default budget yet. Use “Save as default” or “Edit defaults” first.' }
+    }
+    const user = supabase ? await getActingUser() : { id: null }
+    if (!user) return { success: false, error: 'Not signed in' }
+    const now = new Date().toISOString()
+    const ids = get()._leafIds()
+    const current = get().budgets[key] || {}
+    const rows = ids
+      // Overwriting: every category gets its default, zero included. Filling: only the blanks.
+      .filter((id) => (onlyEmpty ? !current[id] && Number(defaults[id] || 0) !== 0 : true))
+      .filter((id) => onlyEmpty || Number(defaults[id] || 0) !== 0 || Number(current[id] || 0) !== 0)
+      .map((id) => ({
+        user_id: user.id,
+        category_id: id,
+        amount: Number(defaults[id] || 0),
+        period: 'monthly',
+        month_year: key,
+        updated_at: now,
+      }))
+    return get()._saveRows(rows)
   },
 
   /** Load all budget months touched by transactions (for accurate RTA). */
@@ -219,9 +462,11 @@ export const useBudgetStore = create((set, get) => ({
       .from('budgets')
       .select('id, amount, month_year, category_id')
     if (error) return
+    const { defaults: defaultRows, months } = splitDefaultRows(data)
+    get()._setDefaultRows(defaultRows)
     const budgets = { ...get().budgets }
     const budgetIds = { ...get().budgetIds }
-    for (const row of data || []) {
+    for (const row of months) {
       if (!budgets[row.month_year]) budgets[row.month_year] = {}
       if (!budgetIds[row.month_year]) budgetIds[row.month_year] = {}
       budgets[row.month_year][row.category_id] = Number(row.amount) || 0
