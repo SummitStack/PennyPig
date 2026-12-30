@@ -25,9 +25,9 @@ function formatDate(d) {
 
 const SORTABLE_COLUMNS = [
   { key: 'date', label: 'Date', align: 'left', className: 'w-24 px-2 py-2' },
-  { key: 'payee', label: 'Payee', align: 'left', className: 'min-w-[12rem] px-2 py-2' },
-  { key: 'category', label: 'Category', align: 'left', className: 'w-44 px-2 py-2' },
-  { key: 'memo', label: 'Memo', align: 'left', className: 'hidden xl:table-cell min-w-[6rem] px-2 py-2' },
+  { key: 'payee', label: 'Payee', align: 'left', className: 'px-2 py-2' },
+  { key: 'category', label: 'Category', align: 'left', className: 'w-40 px-2 py-2' },
+  { key: 'memo', label: 'Memo', align: 'left', className: 'hidden xl:table-cell w-32 px-2 py-2' },
   {
     key: 'outflow',
     label: 'Outflow',
@@ -44,16 +44,62 @@ const SORTABLE_COLUMNS = [
     key: 'balance',
     label: 'Balance',
     align: 'right',
-    className: 'hidden lg:table-cell w-28 px-2 py-2 text-right',
+    className: 'hidden xl:table-cell w-[6.5rem] px-2 py-2 text-right',
     singleAccount: true,
   },
   {
     key: 'cleared',
     label: '',
     align: 'center',
-    className: 'w-24 px-2 py-2 text-center',
+    className: 'w-10 px-1 py-2 text-center',
   },
 ]
+
+/** Row actions (reimburse, experience, split, delete) sit after the cleared column. */
+const ACTIONS_COL_CLASS = 'w-[6.5rem] px-1 py-2'
+
+/**
+ * A fixed-size spot for one row icon. Every row gets the same spots whether or
+ * not a given action applies to it, so the icons line up from row to row.
+ */
+function IconSlot({ children, size = 'row' }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center ${size === 'card' ? 'h-8 w-8' : 'h-6 w-6'}`}
+      data-testid="icon-slot"
+    >
+      {children}
+    </span>
+  )
+}
+
+/** Clear-and-lock toggle. Uncleared rows show a green C; cleared rows a muted lock. */
+function ClearedToggle({ txn, onToggle, size = 'row' }) {
+  const card = size === 'card'
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        onToggle(txn.id)
+      }}
+      className={`inline-flex cursor-pointer items-center justify-center rounded ${
+        card ? 'h-8 w-8' : 'h-6 w-6'
+      } hover:bg-surface-container-high ${
+        txn.cleared ? 'text-on-surface-variant/70 hover:text-on-surface' : 'text-status-success'
+      }`}
+      title={
+        txn.cleared
+          ? 'Locked & cleared — on budget. Click to unlock (unclear).'
+          : 'Uncleared — not on budget yet. Click to clear and lock.'
+      }
+      aria-label={txn.cleared ? 'Unlock and unclear' : 'Clear and lock'}
+      data-testid="cleared-toggle"
+    >
+      {txn.cleared ? <Icon name="lock" className="text-[16px]" /> : <UnclearedMark />}
+    </button>
+  )
+}
 
 function isDebt(account) {
   return account?.type === 'credit' || account?.type === 'loan'
@@ -70,7 +116,7 @@ function canHoldForNextMonth(txn) {
  */
 function UnclearedMark() {
   return (
-    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" className="block" data-testid="uncleared-mark">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" className="block" data-testid="uncleared-mark">
       <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <path
         d="M10.1 6.1 A2.75 2.75 0 1 0 10.1 9.9"
@@ -699,7 +745,7 @@ function TransactionRow({
     ? accountsById[txn.transferAccountId]?.name || 'Account'
     : null
   const displayPayee = isTransfer ? `Transfer: ${otherAccountName}` : txn.payee
-  const columnCount = showBalance ? 9 : 8
+  const columnCount = showBalance ? 10 : 9
 
   const outflow = !isInflow(txn.amount) ? absAmount(txn.amount) : null
   const inflowAmt = isInflow(txn.amount) ? absAmount(txn.amount) : null
@@ -712,7 +758,7 @@ function TransactionRow({
         }`}
         onClick={() => onToggleSelected(txn.id)}
       >
-        <td className="px-3 py-1">
+        <td className="px-2 py-1">
           <input
             type="checkbox"
             checked={selected}
@@ -725,10 +771,10 @@ function TransactionRow({
         <td className="whitespace-nowrap px-2 py-1 text-on-surface-variant">
           {formatDate(txn.date)}
         </td>
-        <td className="max-w-[20rem] px-1 py-1">
+        <td className="min-w-0 px-1 py-1">
           {/* Account sits beside the payee, not under it, so each row is one line tall. */}
           <div className="flex min-w-0 items-baseline gap-1.5">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[4rem] flex-1">
               <EditablePayee
                 txn={txn}
                 displayPayee={displayPayee}
@@ -738,7 +784,7 @@ function TransactionRow({
             </div>
             {showAccount && (
               <span
-                className="max-w-[7rem] shrink-0 truncate text-label-sm text-on-surface-variant"
+                className="min-w-0 max-w-[7rem] truncate text-label-sm text-on-surface-variant"
                 title={txn.account || ''}
                 data-testid="txn-account"
               >
@@ -747,7 +793,7 @@ function TransactionRow({
             )}
           </div>
         </td>
-        <td className="px-1 py-1">
+        <td className="overflow-hidden px-1 py-1">
           <CategoryCellBody
             txn={txn}
             categories={categories}
@@ -768,7 +814,7 @@ function TransactionRow({
         </td>
         {showBalance && (
           <td
-            className={`hidden whitespace-nowrap px-2 py-1 text-right tabular-nums lg:table-cell ${
+            className={`hidden whitespace-nowrap px-2 py-1 text-right tabular-nums xl:table-cell ${
               'text-on-surface-variant'
             }`}
             title="Account balance after this transaction"
@@ -776,58 +822,51 @@ function TransactionRow({
             {accountBalance == null ? '' : money(accountBalance)}
           </td>
         )}
-        <td className="px-2 py-0.5">
-          <div className="flex items-center justify-center gap-0.5">
-            <ReimburseButton txn={txn} onOpen={onReimburse} />
-            <ExperienceToggle txn={txn} />
-            {!isTransfer && (
+        <td className="px-1 py-0.5 text-center">
+          <div className="flex items-center justify-center">
+            <IconSlot>
+              <ClearedToggle txn={txn} onToggle={onToggleCleared} />
+            </IconSlot>
+          </div>
+        </td>
+        <td className="px-1 py-0.5">
+          <div className="flex items-center justify-end">
+            <IconSlot>
+              <ReimburseButton txn={txn} onOpen={onReimburse} />
+            </IconSlot>
+            <IconSlot>
+              <ExperienceToggle txn={txn} />
+            </IconSlot>
+            <IconSlot>
+              {!isTransfer && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onToggleSplit(txn.id)
+                  }}
+                  className="rounded p-1 text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high hover:text-on-surface focus-visible:opacity-100 group-hover/row:opacity-100"
+                  title={splitOpen ? 'Close split editor' : 'Split transaction'}
+                  aria-label="Split transaction"
+                >
+                  <Icon name="call_split" className="text-[16px]" />
+                </button>
+              )}
+            </IconSlot>
+            <IconSlot>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  onToggleSplit(txn.id)
+                  onDelete(txn)
                 }}
-                className="rounded p-1 text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high hover:text-on-surface focus-visible:opacity-100 group-hover/row:opacity-100"
-                title={splitOpen ? 'Close split editor' : 'Split transaction'}
-                aria-label="Split transaction"
+                className="rounded p-1 text-on-surface-variant opacity-0 transition-opacity hover:bg-status-error/10 hover:text-status-error focus-visible:opacity-100 group-hover/row:opacity-100"
+                title="Delete transaction"
+                aria-label="Delete transaction"
               >
-                <Icon name="call_split" className="text-[16px]" />
+                <Icon name="delete" className="text-[16px]" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onToggleCleared(txn.id)
-              }}
-              className={`inline-flex cursor-pointer items-center justify-center rounded p-1 hover:bg-surface-container-high ${
-                txn.cleared ? 'text-on-surface-variant/70 hover:text-on-surface' : 'text-status-warning'
-              }`}
-              title={
-                txn.cleared
-                  ? 'Locked & cleared — on budget. Click to unlock (unclear).'
-                  : 'Uncleared — not on budget yet. Click to clear and lock.'
-              }
-              aria-label={txn.cleared ? 'Unlock and unclear' : 'Clear and lock'}
-            >
-              {txn.cleared ? (
-                <Icon name="lock" className="text-[15px]" />
-              ) : (
-                <UnclearedMark />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDelete(txn)
-              }}
-              className="rounded p-1 text-on-surface-variant opacity-0 transition-opacity hover:bg-status-error/10 hover:text-status-error focus-visible:opacity-100 group-hover/row:opacity-100"
-              title="Delete transaction"
-              aria-label="Delete transaction"
-            >
-              <Icon name="delete" className="text-[16px]" />
-            </button>
+            </IconSlot>
           </div>
         </td>
       </tr>
@@ -913,26 +952,25 @@ function TransactionCard({
                 : 'border-status-warning/40 bg-status-warning/10 text-on-surface'
             }`}
           />
-          {!isTransfer && (
+          <IconSlot size="card">
+            {!isTransfer && <ClearedToggle txn={txn} onToggle={onToggleCleared} size="card" />}
+          </IconSlot>
+          <IconSlot size="card">
+            <ReimburseButton txn={txn} compact onOpen={onReimburse} />
+          </IconSlot>
+          <IconSlot size="card">
+            <ExperienceToggle txn={txn} compact />
+          </IconSlot>
+          <IconSlot size="card">
             <button
               type="button"
-              onClick={() => onToggleCleared(txn.id)}
-              className={`btn btn-ghost h-8 w-8 shrink-0 p-0 ${txn.cleared ? 'text-on-surface-variant' : 'text-status-warning'}`}
-              aria-label={txn.cleared ? 'Unlock and unclear' : 'Clear and lock'}
+              onClick={() => onDelete(txn)}
+              className="btn btn-ghost h-8 w-8 shrink-0 p-0 text-on-surface-variant"
+              aria-label="Delete transaction"
             >
-              <Icon name={txn.cleared ? 'lock' : 'radio_button_unchecked'} className="text-[16px]" />
+              <Icon name="delete" className="text-[16px]" />
             </button>
-          )}
-          <ReimburseButton txn={txn} compact onOpen={onReimburse} />
-          <ExperienceToggle txn={txn} compact />
-          <button
-            type="button"
-            onClick={() => onDelete(txn)}
-            className="btn btn-ghost h-8 w-8 shrink-0 p-0 text-on-surface-variant"
-            aria-label="Delete transaction"
-          >
-            <Icon name="delete" className="text-[18px]" />
-          </button>
+          </IconSlot>
         </div>
       </div>
     </li>
@@ -1328,10 +1366,12 @@ export default function TransactionList() {
       </ul>
 
     <div className="hidden overflow-x-auto md:block">
-      <table className="w-full min-w-[34rem] border-collapse text-body-sm md:min-w-[44rem]">
+      {/* Fixed layout: every column but Payee has a set width, so the table fits the
+          page and the clear toggle never needs a sideways scroll to reach. */}
+      <table className="w-full min-w-[40rem] table-fixed border-collapse text-body-sm">
         <thead>
           <tr className="border-b border-border-hairline text-left text-label-md font-medium text-on-surface-variant">
-            <th className="w-8 px-3 py-2.5">
+            <th className="w-8 px-2 py-2.5">
               <input
                 type="checkbox"
                 checked={allSelected}
@@ -1349,13 +1389,14 @@ export default function TransactionList() {
                 onSort={handleSort}
               />
             ))}
+            <th className={ACTIONS_COL_CLASS} aria-label="Actions" />
           </tr>
         </thead>
         <tbody>
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={singleAccount ? 9 : 8}
+                colSpan={singleAccount ? 10 : 9}
                 className="px-4 py-12 text-center text-body-sm text-on-surface-variant"
               >
                 No transactions here yet. Add one, or import from your bank.
