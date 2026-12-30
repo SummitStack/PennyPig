@@ -39,7 +39,19 @@ import { shiftMonth, currentMonthKey } from '../lib/money'
 
 const currentMonth = currentMonthKey()
 
+// Kept for the last splits array, so the availability cache sees the same
+// index object until the splits change.
+let incomeContextCache = null
+let lastSplits = null
+let lastSplitsIndex = {}
 function splitsIndex(splits) {
+  if (splits === lastSplits) return lastSplitsIndex
+  lastSplits = splits
+  lastSplitsIndex = buildSplitsIndex(splits)
+  return lastSplitsIndex
+}
+
+function buildSplitsIndex(splits) {
   const map = {}
   for (const s of splits || []) {
     if (!map[s.transactionId]) map[s.transactionId] = []
@@ -904,10 +916,19 @@ export const useBudgetStore = create((set, get) => ({
   /** Income and gig income budgeted in a month, for percent-of-income targets. */
   _incomeContext: (month = get().currentMonth) => {
     const { transactions, categories, categoryRules } = useTransactionStore.getState()
-    return {
+    // Every row with a target asks for this, so it's kept until the inputs change.
+    const c = incomeContextCache
+    if (!c || c.transactions !== transactions || c.categories !== categories || c.categoryRules !== categoryRules) {
+      incomeContextCache = { transactions, categories, categoryRules, byMonth: new Map() }
+    }
+    const hit = incomeContextCache.byMonth.get(month)
+    if (hit) return hit
+    const value = {
       income: incomeForMonth(transactions, categories, month),
       gigIncome: gigIncomeForMonth({ transactions, rules: categoryRules, month }),
     }
+    incomeContextCache.byMonth.set(month, value)
+    return value
   },
 
   getTargetNeeded: (categoryId) => {

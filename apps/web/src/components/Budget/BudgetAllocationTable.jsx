@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -88,16 +88,16 @@ function categoryAccountBalance({
   return getCarryoverFor(category.id)
 }
 
-function MoneyCell({
-  categoryId,
-  budgeted,
-  editable,
-  editingCell,
-  editValue,
-  setEditingCell,
-  setEditValue,
-  onSave,
-}) {
+/**
+ * An Assigned box. What you type stays in this cell until Enter or you click
+ * away, so a keystroke only redraws the box. It used to live in the table's
+ * state, which redrew every row and recomputed every balance on each key.
+ */
+function MoneyCell({ categoryId, budgeted, editable, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const done = useRef(false)
+
   if (!editable) {
     return (
       <span className="text-body-sm font-semibold text-on-surface">
@@ -106,15 +106,28 @@ function MoneyCell({
     )
   }
 
-  if (editingCell === categoryId) {
+  const finish = async (save) => {
+    if (done.current) return
+    done.current = true
+    setEditing(false)
+    const amount = parseFloat(value) || 0
+    if (save && Math.abs(amount - (Number(budgeted) || 0)) >= 0.005) {
+      await onSave(categoryId, amount)
+    }
+  }
+
+  if (editing) {
     return (
       <input
         autoFocus
         type="number"
-        value={editValue}
-        onChange={(e) => setEditValue(e.target.value)}
-        onBlur={() => onSave(categoryId)}
-        onKeyDown={(e) => e.key === 'Enter' && onSave(categoryId)}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') finish(true)
+          if (e.key === 'Escape') finish(false)
+        }}
         className="w-20 rounded border border-primary bg-surface-base px-1 py-0.5 text-center text-body-sm font-medium text-on-surface outline-none"
       />
     )
@@ -124,8 +137,9 @@ function MoneyCell({
     <button
       type="button"
       onClick={() => {
-        setEditingCell(categoryId)
-        setEditValue(String(budgeted))
+        done.current = false
+        setValue(String(budgeted))
+        setEditing(true)
       }}
       className="inline-flex cursor-text items-center rounded border border-transparent px-1.5 py-0.5 text-body-sm font-medium text-on-surface hover:border-border-hairline hover:bg-surface-container"
     >
@@ -202,10 +216,6 @@ export function CategoryRowContent({
   creditOverspend = 0,
   funding = null,
   hasTarget,
-  editingCell,
-  editValue,
-  setEditingCell,
-  setEditValue,
   onSaveBudget,
   manageMode,
   onEditCategory,
@@ -369,10 +379,6 @@ export function CategoryRowContent({
             categoryId={category.id}
             budgeted={budgeted}
             editable={isLeaf && !manageMode}
-            editingCell={editingCell}
-            editValue={editValue}
-            setEditingCell={setEditingCell}
-            setEditValue={setEditValue}
             onSave={onSaveBudget}
           />
         )}
@@ -507,8 +513,6 @@ export default function BudgetAllocationTable() {
 
   const [manageMode, setManageMode] = useState(false)
   const [draftCategories, setDraftCategories] = useState(null)
-  const [editingCell, setEditingCell] = useState(null)
-  const [editValue, setEditValue] = useState('')
   const [panel, setPanel] = useState(null)
   const [flash, setFlash] = useState(null)
   const [activeId, setActiveId] = useState(null)
@@ -704,13 +708,11 @@ export default function BudgetAllocationTable() {
     getBudgetedFor,
   ])
 
-  const handleSaveBudget = async (categoryId) => {
-    const amount = parseFloat(editValue) || 0
+  const handleSaveBudget = async (categoryId, amount) => {
     const result = editingDefaults
       ? await updateDefault(categoryId, amount)
       : await updateBudget(categoryId, amount)
     if (result && !result.success) setFlash(result.error || 'Save failed')
-    setEditingCell(null)
   }
 
   const handleSaveAsDefault = async () => {
@@ -735,7 +737,6 @@ export default function BudgetAllocationTable() {
   }, [])
 
   const handleToggleDefaults = async () => {
-    setEditingCell(null)
     setToolbarBusy(true)
     await setEditingDefaults(!editingDefaults)
     setToolbarBusy(false)
@@ -898,10 +899,6 @@ export default function BudgetAllocationTable() {
     creditOverspend: row.isGroup ? 0 : getCreditOverspendFor(row.id),
     funding: row.isGroup ? null : getTargetFundingFor(row.id),
     hasTarget: Boolean(getTargetFor(row.id)),
-    editingCell,
-    editValue,
-    setEditingCell,
-    setEditValue,
     onSaveBudget: handleSaveBudget,
     manageMode,
     onEditCategory: (cat) => {
@@ -1216,10 +1213,6 @@ export default function BudgetAllocationTable() {
                   categoryId={cat.id}
                   budgeted={expected}
                   editable={!manageMode}
-                  editingCell={editingCell}
-                  editValue={editValue}
-                  setEditingCell={setEditingCell}
-                  setEditValue={setEditValue}
                   onSave={handleSaveBudget}
                 />
               </div>

@@ -24,8 +24,13 @@ import {
 import { incomePart, owedAt } from './reimbursements'
 import { budgetKey, isStartingBalance, openingMonth } from './txnKinds'
 
+let lastCategories = null
+let lastById = {}
 function categoryById(categories) {
-  return Object.fromEntries(categories.map((c) => [c.id, c]))
+  if (categories === lastCategories) return lastById
+  lastCategories = categories
+  lastById = Object.fromEntries(categories.map((c) => [c.id, c]))
+  return lastById
 }
 
 function expenseLeaves(categories) {
@@ -47,33 +52,51 @@ export function leafActivity({
   const byId = categoryById(categories)
   const cat = byId[categoryId]
   if (!cat || cat.type === 'income') return 0
+  return monthOutflowByCategory({ month, transactions, splitsByTxn })[categoryId] || 0
+}
 
-  let total = 0
+// One pass over a month's transactions gives every category's outflow, so the
+// budget page's rows don't each walk every transaction. Kept for the last
+// transactions and splits, per month (see the note on computeAvailability).
+let outflowCache = null
+
+function monthOutflowByCategory({ month, transactions, splitsByTxn }) {
+  if (!outflowCache || outflowCache.transactions !== transactions || outflowCache.splitsByTxn !== splitsByTxn) {
+    outflowCache = { transactions, splitsByTxn, byMonth: new Map() }
+  }
+  const hit = outflowCache.byMonth.get(month)
+  if (hit) return hit
+
+  const total = {}
+  const add = (id, v) => {
+    total[id] = (total[id] || 0) + v
+  }
   for (const txn of transactions) {
-    // A payback on reimbursable spending filed under this category offsets it.
-    total -= reimbursementCredit(txn, categoryId, month)
+    // A payback on reimbursable spending filed under a category offsets it.
+    const credits = txn.reimbursementCredits
+    if (credits && credits.length > 0 && txn.cleared !== false && monthKeyFromDate(txn.date) === month) {
+      for (const c of credits) add(c.categoryId, -(Number(c.amount) || 0))
+    }
     if (txn.excludeFromBudget) continue
     // Cleared = confirmed for budget (category reviewed)
     if (txn.cleared === false) continue
     // Pure transfers between accounts don't hit expense activity
     if (txn.transferAccountId && !txn.categoryId && !txn.isSplit) continue
 
-    const key = monthKeyFromDate(txn.date)
-    if (key !== month) continue
+    if (monthKeyFromDate(txn.date) !== month) continue
 
     if (txn.isSplit && splitsByTxn[txn.id]) {
       for (const split of splitsByTxn[txn.id]) {
-        if (split.categoryId !== categoryId) continue
         // Split amounts stored as signed contribution matching parent sign
-        total += Math.max(0, Number(split.amount) || 0)
+        add(split.categoryId, Math.max(0, Number(split.amount) || 0))
       }
       continue
     }
 
-    if (txn.categoryId !== categoryId) continue
     const amt = Number(txn.amount) || 0
-    if (amt > 0) total += amt
+    if (amt > 0) add(txn.categoryId, amt)
   }
+  outflowCache.byMonth.set(month, total)
   return total
 }
 
@@ -347,7 +370,34 @@ function monthLedger({ month, transactions, splitsByTxn, leafIds, links, fromMon
  * Returns { available, carryover, activity, overspend, creditOverspend }:
  * per-month maps of leaf -> amount; overspend[month] is cash overspending only.
  */
-export function computeAvailability({
+// The budget page asks for Available, Carryover and card overspend for every
+// row, and each ask used to replay every month of every transaction from the
+// start date. That ran on every keystroke in an Assigned box. The inputs come
+// from the stores, which replace their arrays and objects on change, so recent
+// runs are kept and reused while the same inputs come back. A few input sets
+// are kept because the month-close panel passes its own splits and accounts.
+const INPUT_KEYS = ['categories', 'transactions', 'budgetsByMonth', 'splitsByTxn', 'startMonth', 'accounts']
+
+function memoByInputs(fn, monthKey, size = 4) {
+  const entries = []
+  return (args) => {
+    let entry = entries.find((e) => INPUT_KEYS.every((k) => e.inputs[k] === args[k]))
+    if (!entry) {
+      entry = { inputs: Object.fromEntries(INPUT_KEYS.map((k) => [k, args[k]])), byMonth: new Map() }
+      entries.unshift(entry)
+      if (entries.length > size) entries.pop()
+    }
+    const key = args[monthKey]
+    if (entry.byMonth.has(key)) return entry.byMonth.get(key)
+    const result = fn(args)
+    entry.byMonth.set(key, result)
+    return result
+  }
+}
+
+export const computeAvailability = memoByInputs(computeAvailabilityUncached, 'endMonth')
+
+function computeAvailabilityUncached({
   categories,
   transactions,
   budgetsByMonth,
@@ -504,7 +554,9 @@ export function startingFundsForMonth(transactions, month, { fromMonth = null } 
 /**
  * RTA with rollover of unassigned dollars and deduction of prior cash overspend.
  */
-export function computeReadyToAssign({
+export const computeReadyToAssign = memoByInputs(computeReadyToAssignUncached, 'month')
+
+function computeReadyToAssignUncached({
   categories,
   transactions,
   budgetsByMonth,
