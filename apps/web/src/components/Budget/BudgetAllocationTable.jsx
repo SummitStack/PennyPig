@@ -491,17 +491,13 @@ export default function BudgetAllocationTable() {
   const getTotalBudgeted = useBudgetStore((state) => state.getTotalBudgeted)
   const getTotalActivity = useBudgetStore((state) => state.getTotalActivity)
   const getTotalAvailable = useBudgetStore((state) => state.getTotalAvailable)
-  const copyFromLastMonth = useBudgetStore((state) => state.copyFromLastMonth)
   const editingDefaults = useBudgetStore((state) => state.editingDefaults)
   const setEditingDefaults = useBudgetStore((state) => state.setEditingDefaults)
   const getDefaultFor = useBudgetStore((state) => state.getDefaultFor)
   const updateDefault = useBudgetStore((state) => state.updateDefault)
-  const saveMonthAsDefault = useBudgetStore((state) => state.saveMonthAsDefault)
-  const applyDefaultsToMonth = useBudgetStore((state) => state.applyDefaultsToMonth)
   const filledFromDefaults = useBudgetStore((state) => state.filledFromDefaults)
   // Re-render when the default budget changes while it's being edited.
   const defaults = useBudgetStore((state) => state.defaults)
-  const autoAssignUnderfunded = useBudgetStore((state) => state.autoAssignUnderfunded)
   const moveMoney = useBudgetStore((state) => state.moveMoney)
   const coverOverspending = useBudgetStore((state) => state.coverOverspending)
   const setTarget = useBudgetStore((state) => state.setTarget)
@@ -517,7 +513,9 @@ export default function BudgetAllocationTable() {
   const [manageMode, setManageMode] = useState(false)
   const [draftCategories, setDraftCategories] = useState(null)
   const [panel, setPanel] = useState(null)
-  const [flash, setFlash] = useState(null)
+  // Messages from this table and from the month actions menu in the header.
+  const flash = useBudgetStore((state) => state.budgetFlash)
+  const setFlash = (message) => useBudgetStore.setState({ budgetFlash: message })
   const [activeId, setActiveId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [toolbarBusy, setToolbarBusy] = useState(false)
@@ -527,6 +525,11 @@ export default function BudgetAllocationTable() {
     () => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches
   )
   const [moveModal, setMoveModal] = useState(null)
+  // The header's month actions menu asks for Move money through the store.
+  const moveMoneyRequest = useBudgetStore((state) => state.moveMoneyRequest)
+  useEffect(() => {
+    if (moveMoneyRequest) setMoveModal({})
+  }, [moveMoneyRequest])
   const [activityCategory, setActivityCategory] = useState(null)
 
   const categories = draftCategories || storeCategories
@@ -623,19 +626,6 @@ export default function BudgetAllocationTable() {
     [categories]
   )
 
-  const handleCopyLastMonth = async () => {
-    setToolbarBusy(true)
-    const result = await copyFromLastMonth()
-    setToolbarBusy(false)
-    setFlash(result?.success ? 'Copied from last month' : result?.error || 'Copy failed')
-  }
-
-  const handleAutoAssign = async () => {
-    setToolbarBusy(true)
-    const result = await autoAssignUnderfunded()
-    setToolbarBusy(false)
-    setFlash(result?.success ? 'Assigned underfunded categories' : result?.error || 'Assign failed')
-  }
 
   const handleCover = (category) => {
     const available = getAvailableFor(category.id)
@@ -719,21 +709,6 @@ export default function BudgetAllocationTable() {
     if (result && !result.success) setFlash(result.error || 'Save failed')
   }
 
-  const handleSaveAsDefault = async () => {
-    if (!window.confirm('Make this month’s assigned amounts the default budget? New months start from it; months already started keep theirs.')) return
-    setToolbarBusy(true)
-    const result = await saveMonthAsDefault()
-    setToolbarBusy(false)
-    setFlash(result?.success ? 'Saved this month as your default budget' : result?.error || 'Save failed')
-  }
-
-  const handleUseDefaults = async () => {
-    if (!window.confirm('Set this month’s assigned amounts to your default budget? Amounts you changed this month are replaced.')) return
-    setToolbarBusy(true)
-    const result = await applyDefaultsToMonth()
-    setToolbarBusy(false)
-    setFlash(result?.success ? 'This month now uses your default budget' : result?.error || 'Could not apply defaults')
-  }
 
   // Leaving the budget page ends default editing, so a later visit shows the month.
   useEffect(() => () => {
@@ -1002,67 +977,6 @@ export default function BudgetAllocationTable() {
         </p>
       )}
 
-      {!manageMode && !editingDefaults && (
-        <div className="mb-2 flex flex-wrap items-center gap-1">
-          {!isMonthZero && (
-            <>
-              <button
-                type="button"
-                onClick={handleUseDefaults}
-                disabled={toolbarBusy}
-                className="btn btn-secondary btn-sm"
-              >
-                Use default budget
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveAsDefault}
-                disabled={toolbarBusy}
-                className="btn btn-secondary btn-sm"
-              >
-                Save as default
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={handleToggleDefaults}
-            disabled={toolbarBusy}
-            className="btn btn-secondary btn-sm"
-            data-testid="open-default-budget"
-          >
-            Default budget
-          </button>
-          {!isMonthZero && (
-            <>
-              <button
-                type="button"
-                onClick={handleCopyLastMonth}
-                disabled={toolbarBusy}
-                className="btn btn-secondary btn-sm"
-              >
-                Copy last month
-              </button>
-              <button
-                type="button"
-                onClick={handleAutoAssign}
-                disabled={toolbarBusy}
-                className="btn btn-secondary btn-sm"
-              >
-                Auto-Assign underfunded
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => setMoveModal({})}
-            disabled={toolbarBusy}
-            className="btn btn-secondary btn-sm"
-          >
-            Move money
-          </button>
-        </div>
-      )}
 
       {panel && manageMode && (
         <div className="mb-2 space-y-2">
