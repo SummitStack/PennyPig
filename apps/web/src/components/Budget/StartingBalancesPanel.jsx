@@ -10,11 +10,13 @@ function firstOfMonth(month) {
 }
 
 /**
- * Month 0: what each budget account held on the start date. That total is
- * the first money to assign, and none of it counts as income.
+ * Initial budget side panel: what each budget account held on the start
+ * date. That total is the first money to assign, and none of it counts as
+ * income or spending.
  */
 export default function StartingBalancesPanel({ onContinue }) {
   const startMonth = useBudgetStore((s) => s.budgetStartMonth)
+  const setEditingDefaults = useBudgetStore((s) => s.setEditingDefaults)
   const accounts = useTransactionStore((s) => s.accounts)
   const transactions = useTransactionStore((s) => s.transactions)
   const funds = useMemo(
@@ -26,10 +28,10 @@ export default function StartingBalancesPanel({ onContinue }) {
 
   return (
     <section className="card p-4" data-testid="starting-balances-panel">
-      <h2 className="font-display text-headline-sm text-on-surface">Starting balances</h2>
+      <h2 className="font-display text-headline-sm text-on-surface">Money you already had</h2>
       <p className="mt-1 text-body-sm text-on-surface-variant">
-        What your budget accounts held on {firstOfMonth(startMonth)}. It isn't income: assign it here, savings goals
-        first, then carry on in {formatMonthLabel(startMonth)}.
+        What your budget accounts held on {firstOfMonth(startMonth)}. Assign it to categories here, savings goals
+        first. It carries into {formatMonthLabel(startMonth)} as Available.
       </p>
       <dl className="mt-3 flex flex-col">
         {rows.map((a) => (
@@ -50,8 +52,16 @@ export default function StartingBalancesPanel({ onContinue }) {
           </dd>
         </div>
       </dl>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm mt-3 w-full"
+        onClick={() => setEditingDefaults(true)}
+        data-testid="starting-balances-defaults"
+      >
+        Next: set your default budget
+      </button>
       {onContinue && (
-        <button type="button" className="btn btn-secondary btn-sm mt-3 w-full" onClick={onContinue} data-testid="starting-balances-continue">
+        <button type="button" className="btn btn-secondary btn-sm mt-2 w-full" onClick={onContinue} data-testid="starting-balances-continue">
           Go to {formatMonthLabel(startMonth)}
         </button>
       )}
