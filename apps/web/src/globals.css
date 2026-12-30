@@ -27,6 +27,7 @@
     --c-cool-blue: 112 108 101;
     --c-status-success: 4 120 87;
     --c-status-warning: 180 83 9;
+    --c-status-caution: 161 98 7;
     --c-status-error: 196 43 43;
     color-scheme: light;
   }
@@ -49,6 +50,7 @@
     --c-cool-blue: 160 157 151;
     --c-status-success: 61 207 150;
     --c-status-warning: 245 180 60;
+    --c-status-caution: 253 224 71;
     --c-status-error: 244 112 112;
     color-scheme: dark;
   }

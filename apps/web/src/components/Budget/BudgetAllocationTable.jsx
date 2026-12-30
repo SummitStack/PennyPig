@@ -31,6 +31,7 @@ import Icon from '../ui/Icon'
 import { listActivityLines } from '../../lib/budgetMath'
 import { formatMonthLabel, money } from '../../lib/money'
 import { openingMonth } from '../../lib/txnKinds'
+import { availableStatus, PILL_CLASSES } from '../../lib/targetStatus'
 
 function statusText(available) {
   if (available < 0) return 'text-status-error'
@@ -186,7 +187,7 @@ function layoutFromFlatIds(flatIds, categories) {
   return Object.values(byId)
 }
 
-function CategoryRowContent({
+export function CategoryRowContent({
   category,
   depth,
   role,
@@ -199,7 +200,7 @@ function CategoryRowContent({
   accountBalance,
   carryover,
   creditOverspend = 0,
-  underfunded,
+  funding = null,
   hasTarget,
   editingCell,
   editValue,
@@ -251,6 +252,8 @@ function CategoryRowContent({
       : null
   const cardShort = cardOwed != null ? Math.max(0, Math.round((cardOwed - available) * 100) / 100) : 0
   const canDrag = manageMode && !isParent
+  const showPill = !isGroup && !manageMode && !isOverlay
+  const pill = showPill ? availableStatus({ available, creditOnly, ...(funding || {}) }) : null
   const canAddChild = manageMode && isGroup && !isOverlay && !isParent
 
   return (
@@ -343,13 +346,6 @@ function CategoryRowContent({
           </span>
         )}
 
-        {!isGroup && !manageMode && underfunded > 0 && (
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
-            title={`Underfunded by ${money(underfunded)}`}
-          />
-        )}
-
         {canAddChild && (
           <button
             type="button"
@@ -401,27 +397,34 @@ function CategoryRowContent({
         }`}
         title={availableTitle}
       >
-        {!isGroup && !manageMode && !isOverlay && available < 0 ? (
+        {pill && available < 0 ? (
           <button
             type="button"
             onClick={() => onCover?.(category)}
-            className={`rounded-full px-2 py-0.5 text-body-sm font-medium tabular-nums ${
-              creditOnly
-                ? 'bg-status-warning/10 text-status-warning hover:bg-status-warning/15'
-                : 'bg-status-error/10 text-status-error hover:bg-status-error/15'
-            }`}
+            className={`rounded-full px-2 py-0.5 text-body-sm font-medium tabular-nums ${PILL_CLASSES[pill.tone]}`}
             title={`${availableTitle}. Cover overspending.`}
+            data-testid="available-pill"
+            data-tone={pill.tone}
           >
             {formatSignedDollars(available)}
           </button>
-        ) : (
+        ) : pill ? (
           <span
-            className={`tabular-nums ${
-              !isGroup && available > 0.005 ? 'rounded-full bg-primary/10 px-2 py-0.5' : 'px-2 py-0.5'
-            }`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 tabular-nums ${PILL_CLASSES[pill.tone]}`}
+            title={`${pill.label}. ${availableTitle}`}
+            data-testid="available-pill"
+            data-tone={pill.tone}
           >
+            {pill.check && (
+              <>
+                <Icon name="check_circle" className="text-[14px]" />
+                <span className="sr-only">{pill.label}</span>
+              </>
+            )}
             {formatSignedDollars(available)}
           </span>
+        ) : (
+          <span className="px-2 py-0.5 tabular-nums">{formatSignedDollars(available)}</span>
         )}
       </div>
     </div>
@@ -475,7 +478,7 @@ export default function BudgetAllocationTable() {
   const getAvailableFor = useBudgetStore((state) => state.getAvailableFor)
   const getCarryoverFor = useBudgetStore((state) => state.getCarryoverFor)
   const getCreditOverspendFor = useBudgetStore((state) => state.getCreditOverspendFor)
-  const getUnderfundedFor = useBudgetStore((state) => state.getUnderfundedFor)
+  const getTargetFundingFor = useBudgetStore((state) => state.getTargetFundingFor)
   const getTargetFor = useBudgetStore((state) => state.getTargetFor)
   const getTotalBudgeted = useBudgetStore((state) => state.getTotalBudgeted)
   const getTotalActivity = useBudgetStore((state) => state.getTotalActivity)
@@ -893,7 +896,7 @@ export default function BudgetAllocationTable() {
     accountBalance: draftAccountBalanceFor(row.id),
     carryover: draftCarryoverFor(row.id),
     creditOverspend: row.isGroup ? 0 : getCreditOverspendFor(row.id),
-    underfunded: row.isGroup ? 0 : getUnderfundedFor(row.id),
+    funding: row.isGroup ? null : getTargetFundingFor(row.id),
     hasTarget: Boolean(getTargetFor(row.id)),
     editingCell,
     editValue,

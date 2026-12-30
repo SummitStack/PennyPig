@@ -21,6 +21,7 @@ const TOKENS = [
   'cool-blue',
   'status-success',
   'status-warning',
+  'status-caution',
   'status-error',
 ]
 
