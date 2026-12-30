@@ -11,8 +11,8 @@ import {
   incomeActivityForCategory,
   leafActivity,
   targetNeededForMonth,
-  underfundedAmount,
 } from '../lib/budgetMath'
+import { availableStatus, targetFunded, targetShortfall } from '../lib/targetStatus'
 import { gigIncomeForMonth } from '../lib/gigIncome'
 import { owedAt } from '../lib/reimbursements'
 import { budgetKey } from '../lib/txnKinds'
@@ -770,16 +770,35 @@ export const useBudgetStore = create((set, get) => ({
 
   getTargetFor: (categoryId) => get().targets[categoryId] || null,
 
-  getUnderfundedFor: (categoryId, month = get().currentMonth) => {
+  /**
+   * A target's need and how much of it is covered this month. Monthly spending
+   * targets count last month's leftover; savings goals and other target types
+   * count only this month's assignment (see lib/targetStatus).
+   */
+  getTargetFundingFor: (categoryId, month = get().currentMonth) => {
     const target = get().targets[categoryId]
-    if (!target) return 0
-    return underfundedAmount({
+    if (!target) return { needed: 0, funded: 0, hasTarget: false }
+    const categories = useTransactionStore.getState().categories || []
+    const cat = categories.find((c) => c.id === categoryId)
+    const needed = targetNeededForMonth(target, month, get()._incomeContext(month))
+    const funded = targetFunded({
       target,
-      month,
       assigned: get().getBudgetedFor(categoryId, month),
-      available: get().getAvailableFor(categoryId, month),
-      ...get()._incomeContext(month),
+      carryover: get().getCarryoverFor(categoryId, month),
+      isSavingsGoal: isUnderSavingsGoals(categories, cat),
     })
+    return { needed, funded, hasTarget: true }
+  },
+
+  getUnderfundedFor: (categoryId, month = get().currentMonth) => {
+    if (!get().targets[categoryId]) return 0
+    return targetShortfall(get().getTargetFundingFor(categoryId, month))
+  },
+
+  /** The Available pill for a category: tone, whether it shows a check, and a label. */
+  getAvailableStatusFor: (categoryId, { available, creditOnly = false } = {}, month = get().currentMonth) => {
+    const avail = available ?? get().getAvailableFor(categoryId, month)
+    return availableStatus({ available: avail, creditOnly, ...get().getTargetFundingFor(categoryId, month) })
   },
 
   /** Copy assigned amounts from previous month into current. */
