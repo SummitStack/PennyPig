@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_BUDGET_KEY,
   defaultRowsFor,
-  defaultsFromMonth,
-  firstBudgetMonth,
   isMonthKey,
   shouldFillFromDefaults,
   splitDefaultRows,
@@ -24,23 +22,6 @@ describe('default budget', () => {
     expect(months).toHaveLength(1)
   })
 
-  it('finds the first budget month: the start month, else the first month with amounts', () => {
-    const budgets = {
-      'opening:2026-11': { a: 100 },
-      '2026-10': { a: 0 },
-      '2026-11': { a: 50 },
-      '2026-12': { a: 60 },
-      default: { a: 1 },
-    }
-    expect(firstBudgetMonth(budgets, '2026-12')).toBe('2026-12')
-    expect(firstBudgetMonth(budgets, null)).toBe('2026-11')
-    expect(firstBudgetMonth({}, null)).toBe(null)
-  })
-
-  it('builds defaults from the non-zero amounts of a month', () => {
-    expect(defaultsFromMonth({ a: 100, b: 0, c: '25.5' })).toEqual({ a: 100, c: 25.5 })
-  })
-
   it('fills only empty months from this month on, never month 0', () => {
     const defaults = { a: 100 }
     const base = { todayMonth: '2027-01', monthHasRows: false, defaults }
@@ -52,6 +33,13 @@ describe('default budget', () => {
     expect(shouldFillFromDefaults({ ...base, month: '2027-01', monthHasRows: true })).toBe(false)
     expect(shouldFillFromDefaults({ ...base, month: '2027-01', isMonthZero: true })).toBe(false)
     expect(shouldFillFromDefaults({ ...base, month: '2027-01', defaults: { a: 0 } })).toBe(false)
+  })
+
+  it('with a start date, fills every empty month from the start month on, the first month too', () => {
+    const base = { todayMonth: '2027-03', startMonth: '2027-01', monthHasRows: false, defaults: { a: 100 } }
+    expect(shouldFillFromDefaults({ ...base, month: '2027-01' })).toBe(true)
+    expect(shouldFillFromDefaults({ ...base, month: '2027-02' })).toBe(true)
+    expect(shouldFillFromDefaults({ ...base, month: '2026-12' })).toBe(false)
   })
 
   it('writes month rows only for categories that still exist', () => {

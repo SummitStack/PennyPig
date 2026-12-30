@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { computeAvailability, computeReadyToAssign } from '../src/lib/budgetMath'
-import { firstBudgetMonth } from '../src/lib/defaultBudget'
 import { INITIAL_BUDGET, isOpeningMonth } from '../src/lib/txnKinds'
 import { useBudgetStore } from '../src/store/budgetStore'
 import { useTransactionStore } from '../src/store/transactionStore'
@@ -49,11 +48,6 @@ describe('Initial budget', () => {
     expect(available['2027-01'].food).toBe(100)
   })
 
-  it("never becomes the default budget: that comes from the first real month", () => {
-    expect(firstBudgetMonth({ 'opening:2027-01': { ef: 3000 } }, start)).toBe(start)
-    expect(firstBudgetMonth({ 'opening:2027-01': { ef: 3000 } }, null)).toBe(null)
-  })
-
   it('has no underfunded targets', () => {
     useTransactionStore.setState({ categories, transactions, accounts, splits: [] })
     useBudgetStore.setState({
@@ -94,7 +88,10 @@ describe('Initial budget on screen', () => {
     seed({ currentMonth: '2026-12', budgets: {} })
     const zero = renderToStaticMarkup(h(BudgetAllocationTable))
     expect(zero).not.toContain('Expected vs received')
-    expect(zero).not.toContain('Edit defaults')
+    expect(zero).not.toContain('Use default budget')
+    expect(zero).not.toContain('Save as default')
+    // The way to the Default budget page stays, so it can be set up right after.
+    expect(zero).toContain('open-default-budget')
     expect(zero).not.toContain('Auto-Assign underfunded')
     expect(zero).toContain('Move money')
     expect(zero).toContain('Carries into')
@@ -102,7 +99,24 @@ describe('Initial budget on screen', () => {
     seed({ currentMonth: '2027-01', budgets: {} })
     const jan = renderToStaticMarkup(h(BudgetAllocationTable))
     expect(jan).toContain('Expected vs received')
-    expect(jan).toContain('Edit defaults')
+    expect(jan).toContain('Use default budget')
     expect(jan).toContain('Auto-Assign underfunded')
+  })
+
+  it('Default budget page shows only the plan, with income, and no month columns', () => {
+    seed({
+      currentMonth: '2026-12',
+      budgets: { 'opening:2027-01': { ef: 3000 } },
+      editingDefaults: true,
+      defaults: { food: 600 },
+    })
+    const html = renderToStaticMarkup(h(BudgetAllocationTable))
+    expect(html).toContain('default-budget-banner')
+    expect(html).toContain('Expected vs received')
+    expect(html).not.toContain('>Activity<')
+    expect(html).not.toContain('available-pill')
+    expect(html).toContain('$600.00')
+    useBudgetStore.setState({ editingDefaults: false, defaults: {} })
+    Object.assign(useBudgetStore.getInitialState(), useBudgetStore.getState())
   })
 })

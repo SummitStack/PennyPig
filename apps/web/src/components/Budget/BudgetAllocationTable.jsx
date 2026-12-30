@@ -225,6 +225,8 @@ export function CategoryRowContent({
   onOpenActivity,
   dragHandleProps,
   isOverlay = false,
+  // The Default budget page: only the planned amount, no month to show.
+  planOnly = false,
 }) {
   const isParent = role === 'parent'
   const isLeaf = role === 'category'
@@ -262,7 +264,7 @@ export function CategoryRowContent({
       : null
   const cardShort = cardOwed != null ? Math.max(0, Math.round((cardOwed - available) * 100) / 100) : 0
   const canDrag = manageMode && !isParent
-  const showPill = !isGroup && !manageMode && !isOverlay
+  const showPill = !isGroup && !manageMode && !isOverlay && !planOnly
   const pill = showPill ? availableStatus({ available, creditOnly, ...(funding || {}) }) : null
   const canAddChild = manageMode && isGroup && !isOverlay && !isParent
 
@@ -384,7 +386,7 @@ export function CategoryRowContent({
         )}
       </div>
       <div className="hidden sm:block sm:col-span-2 text-center text-body-sm text-on-surface-variant">
-        {!isOverlay && !manageMode && activity !== 0 ? (
+        {planOnly ? null : !isOverlay && !manageMode && activity !== 0 ? (
           <button
             type="button"
             onClick={() => onOpenActivity?.(category)}
@@ -401,9 +403,9 @@ export function CategoryRowContent({
         className={`col-span-3 sm:col-span-2 flex items-center justify-end gap-1 text-right text-body-sm font-medium ${
           creditOnly ? 'text-status-warning' : statusText(available)
         }`}
-        title={availableTitle}
+        title={planOnly ? undefined : availableTitle}
       >
-        {pill && available < 0 ? (
+        {planOnly ? null : pill && available < 0 ? (
           <button
             type="button"
             onClick={() => onCover?.(category)}
@@ -498,7 +500,7 @@ export default function BudgetAllocationTable() {
   const applyDefaultsToMonth = useBudgetStore((state) => state.applyDefaultsToMonth)
   const filledFromDefaults = useBudgetStore((state) => state.filledFromDefaults)
   // Re-render when the default budget changes while it's being edited.
-  useBudgetStore((state) => state.defaults)
+  const defaults = useBudgetStore((state) => state.defaults)
   const autoAssignUnderfunded = useBudgetStore((state) => state.autoAssignUnderfunded)
   const moveMoney = useBudgetStore((state) => state.moveMoney)
   const coverOverspending = useBudgetStore((state) => state.coverOverspending)
@@ -609,11 +611,12 @@ export default function BudgetAllocationTable() {
     let expected = 0
     let received = 0
     for (const leaf of incomeLeaves) {
-      expected += getBudgetedFor(leaf.id)
+      expected += editingDefaults ? getDefaultFor(leaf.id) : getBudgetedFor(leaf.id)
       received += getIncomeActivityFor(leaf.id)
     }
     return { expected, received, extra: received - expected }
-  }, [incomeLeaves, getBudgetedFor, getIncomeActivityFor])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomeLeaves, getBudgetedFor, getIncomeActivityFor, editingDefaults, defaults])
 
   const leafCategories = useMemo(
     () => getLeafCategories(categories, 'expense'),
@@ -883,6 +886,7 @@ export default function BudgetAllocationTable() {
   }
 
   const totalBudgeted = getTotalBudgeted()
+  const defaultExpenseTotal = leafCategories.reduce((sum, c) => sum + Number(defaults[c.id] || 0), 0)
   const totalActivity = getTotalActivity()
   const totalAvailable = getTotalAvailable()
   const rowProps = (row) => ({
@@ -900,6 +904,7 @@ export default function BudgetAllocationTable() {
     creditOverspend: row.isGroup ? 0 : getCreditOverspendFor(row.id),
     funding: row.isGroup ? null : getTargetFundingFor(row.id),
     hasTarget: Boolean(getTargetFor(row.id)),
+    planOnly: editingDefaults,
     onSaveBudget: handleSaveBudget,
     manageMode,
     onEditCategory: (cat) => {
@@ -981,9 +986,9 @@ export default function BudgetAllocationTable() {
 
       {!manageMode && editingDefaults && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5">
-          <p className="text-label-md text-on-surface">
-            Editing your default budget. Each new month starts from these amounts; months
-            already started keep theirs. Activity and Available still show this month.
+          <p className="text-label-md text-on-surface" data-testid="default-budget-banner">
+            Your plan for a normal month. Every month starts with these as Assigned, the first month too.
+            Changes you make inside a month stay in that month.
           </p>
           <button type="button" onClick={handleToggleDefaults} disabled={toolbarBusy} className="btn btn-primary btn-sm">
             Done
@@ -1019,16 +1024,17 @@ export default function BudgetAllocationTable() {
               </button>
             </>
           )}
+          <button
+            type="button"
+            onClick={handleToggleDefaults}
+            disabled={toolbarBusy}
+            className="btn btn-secondary btn-sm"
+            data-testid="open-default-budget"
+          >
+            Default budget
+          </button>
           {!isMonthZero && (
             <>
-              <button
-                type="button"
-                onClick={handleToggleDefaults}
-                disabled={toolbarBusy}
-                className="btn btn-secondary btn-sm"
-              >
-                Edit defaults
-              </button>
               <button
                 type="button"
                 onClick={handleCopyLastMonth}
@@ -1131,7 +1137,7 @@ export default function BudgetAllocationTable() {
           </button>
         </div>
         <div className="col-span-3 sm:col-span-2 text-center">{editingDefaults ? 'Default' : 'Assigned'}</div>
-        <div className="hidden sm:block sm:col-span-2 text-center">Activity</div>
+        <div className="hidden sm:block sm:col-span-2 text-center">{editingDefaults ? '' : 'Activity'}</div>
         <div
           className="col-span-3 sm:col-span-2 text-right"
           title={
@@ -1140,12 +1146,12 @@ export default function BudgetAllocationTable() {
               : 'Left in category this month'
           }
         >
-          Available
+          {editingDefaults ? '' : 'Available'}
         </div>
       </div>
 
       {/* Income: expected vs received so leftovers can be assigned below. The Initial budget has no income. */}
-      {!isMonthZero && (
+      {(!isMonthZero || editingDefaults) && (
       <div className="mb-1 flex flex-col border-b border-border-hairline pb-1">
         <div className="grid grid-cols-12 items-center rounded-md bg-surface-container py-1.5">
           <div className="col-span-6 flex items-center gap-1 pl-0 sm:col-span-6">
@@ -1169,7 +1175,7 @@ export default function BudgetAllocationTable() {
             {money(incomeTotals.expected)}
           </div>
           <div className="hidden sm:block sm:col-span-2 text-center text-body-sm text-on-surface-variant">
-            {money(incomeTotals.received)}
+            {editingDefaults ? '' : money(incomeTotals.received)}
           </div>
           <div
             className={`col-span-3 sm:col-span-2 pr-2 text-right text-body-sm font-medium ${
@@ -1181,8 +1187,12 @@ export default function BudgetAllocationTable() {
             }`}
             title="Received − expected"
           >
-            {Math.abs(incomeTotals.extra) < 0.005 ? '' : incomeTotals.extra < 0 ? '\u2212' : '+'}
-            {money(Math.abs(incomeTotals.extra))}
+            {editingDefaults ? null : (
+              <>
+                {Math.abs(incomeTotals.extra) < 0.005 ? '' : incomeTotals.extra < 0 ? '\u2212' : '+'}
+                {money(Math.abs(incomeTotals.extra))}
+              </>
+            )}
           </div>
         </div>
         {incomeOpen && incomeLeaves.length === 0 && (
@@ -1228,7 +1238,7 @@ export default function BudgetAllocationTable() {
                 />
               </div>
               <div className="hidden sm:block sm:col-span-2 text-center text-body-sm text-on-surface-variant">
-                {money(received)}
+                {editingDefaults ? '' : money(received)}
               </div>
               <div
                 className={`col-span-3 sm:col-span-2 pr-2 text-right text-body-sm ${
@@ -1236,7 +1246,7 @@ export default function BudgetAllocationTable() {
                 }`}
                 title="Received − expected (extra to assign via Ready to Assign)"
               >
-                {Math.abs(extra) < 0.005 ? '' : extra < 0 ? '\u2212' : '+'}{money(Math.abs(extra))}
+                {editingDefaults ? '' : Math.abs(extra) < 0.005 ? '' : `${extra < 0 ? '\u2212' : '+'}${money(Math.abs(extra))}`}
               </div>
             </div>
           )
@@ -1280,16 +1290,18 @@ export default function BudgetAllocationTable() {
 
       <div className="mt-2 grid grid-cols-12 items-center border-t border-border-hairline pt-2 font-semibold text-on-surface">
         <div className="col-span-6 sm:col-span-6 text-body-md">Totals</div>
-        <div className="col-span-3 sm:col-span-2 text-center text-body-md">{money(totalBudgeted)}</div>
+        <div className="col-span-3 sm:col-span-2 text-center text-body-md" data-testid="totals-assigned">
+          {money(editingDefaults ? defaultExpenseTotal : totalBudgeted)}
+        </div>
         <div className="hidden sm:block sm:col-span-2 text-center text-body-md text-on-surface-variant">
-          {money(totalActivity)}
+          {editingDefaults ? '' : money(totalActivity)}
         </div>
         <div
           className={`col-span-3 sm:col-span-2 text-right text-body-md ${
             totalAvailable < 0 ? 'text-status-error' : 'text-sage-accent'
           }`}
         >
-          {formatSignedDollars(totalAvailable)}
+          {editingDefaults ? '' : formatSignedDollars(totalAvailable)}
         </div>
       </div>
 

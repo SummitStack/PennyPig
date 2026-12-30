@@ -12,6 +12,7 @@ import GigIncomePanel from '../components/Budget/GigIncomePanel'
 import PaydayPlanPanel from '../components/Budget/PaydayPlan'
 import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import StartingBalancesPanel from '../components/Budget/StartingBalancesPanel'
+import DefaultBudgetPanel, { useDefaultTotals } from '../components/Budget/DefaultBudgetPanel'
 import { INITIAL_BUDGET, openingMonth } from '../lib/txnKinds'
 import Icon from '../components/ui/Icon'
 import Amount from '../components/ui/Amount'
@@ -47,6 +48,9 @@ export default function BudgetsPage() {
   // assign the money your accounts already held on the start date there.
   const monthZero = startMonth ? openingMonth(startMonth) : null
   const isMonthZero = Boolean(monthZero) && currentMonth === monthZero
+  // The Default budget page: the plan every month starts from, not a month.
+  const editingDefaults = useBudgetStore((state) => state.editingDefaults)
+  const defaultTotals = useDefaultTotals()
 
   useEffect(() => {
     loadBudgetHistory()
@@ -93,6 +97,14 @@ export default function BudgetsPage() {
         className="sticky top-14 z-30 -mx-4 mb-5 flex flex-col gap-3 border-b border-border-hairline bg-surface/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:flex-row md:items-center md:justify-between lg:top-0 lg:-mx-10 lg:px-10"
         data-testid="budget-header"
       >
+        {editingDefaults ? (
+          <div>
+            <h1 className="font-display text-headline-lg text-on-surface" data-testid="budget-month-title">
+              Default budget
+            </h1>
+            <p className="text-label-md text-on-surface-variant">Your plan for a normal month</p>
+          </div>
+        ) : (
         <div>
           <div className="flex items-center gap-1">
             <button
@@ -122,7 +134,25 @@ export default function BudgetsPage() {
             </p>
           )}
         </div>
+        )}
 
+        {editingDefaults ? (
+          <div
+            className="flex items-center justify-between gap-6 rounded-xl border border-border-hairline bg-surface-base px-4 py-2.5 md:min-w-[20rem]"
+            data-testid="default-left-to-plan"
+          >
+            <div>
+              <div className="text-body-sm font-medium text-on-surface">Left to plan</div>
+              <div className="text-label-md text-on-surface-variant">Expected income minus planned amounts</div>
+            </div>
+            <Amount
+              value={money(defaultTotals.left)}
+              className={`text-[26px] font-medium leading-8 tracking-[-0.025em] ${
+                defaultTotals.left < 0 ? 'text-status-error' : 'text-primary'
+              }`}
+            />
+          </div>
+        ) : (
         <div
           className={`flex items-center justify-between gap-6 rounded-xl border bg-surface-base px-4 py-2.5 md:min-w-[20rem] ${
             negative ? 'border-status-error/40' : 'border-border-hairline'
@@ -163,9 +193,10 @@ export default function BudgetsPage() {
             }`}
           />
         </div>
+        )}
       </div>
 
-      <BudgetStartPanel onGoToMonth={goToMonth} />
+      {!editingDefaults && <BudgetStartPanel onGoToMonth={goToMonth} />}
       <CardPaymentFixPanel />
 
       <div id="budget-allocation" className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
@@ -174,7 +205,9 @@ export default function BudgetsPage() {
         </div>
 
         <div className="flex flex-col gap-4 xl:col-span-4">
-          {isMonthZero ? (
+          {editingDefaults ? (
+            <DefaultBudgetPanel />
+          ) : isMonthZero ? (
             <StartingBalancesPanel onContinue={() => goToMonth(startMonth)} />
           ) : (
             <>
@@ -245,7 +278,7 @@ export default function BudgetsPage() {
             </div>
           </section>
 
-          {!isMonthZero && <MonthClosePanel />}
+          {!isMonthZero && !editingDefaults && <MonthClosePanel />}
 
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => navigate('/transactions')} className="btn btn-secondary py-2">

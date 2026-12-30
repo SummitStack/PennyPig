@@ -3,12 +3,15 @@
  * from. It lives in the budgets table under month_year 'default', so it never
  * mixes with a real month and needs no new table.
  *
- * - First built from the first real month's budget (the start month, or the first month
- *   with assignments when the budget uses all history).
- * - A month from the current calendar month on, opened with nothing assigned
- *   yet, is filled from it.
+ * - You set it yourself on the Default budget page (or save a month as it).
+ *   It's never copied from a month: the first month gets adjusted to zero
+ *   out too, so its amounts aren't the plan.
+ * - Every month opened with nothing assigned yet starts from it: from the
+ *   start month on when the budget has a start date (the first month too),
+ *   otherwise from the current calendar month on.
  * - Changes made inside a month stay in that month unless they're saved as
  *   the default.
+ * - The Initial budget (month 0) never uses it and never feeds it.
  */
 
 export const DEFAULT_BUDGET_KEY = 'default'
@@ -31,29 +34,6 @@ export function splitDefaultRows(rows) {
   return { defaults, months }
 }
 
-/**
- * The first real month of the budget: the start month when one is
- * chosen, otherwise the first calendar month that has assignments.
- */
-export function firstBudgetMonth(budgetsByMonth, startMonth = null) {
-  if (startMonth && MONTH_RE.test(startMonth)) return startMonth
-  const months = Object.keys(budgetsByMonth || {})
-    .filter((key) => isMonthKey(key))
-    .filter((key) => Object.values(budgetsByMonth[key] || {}).some((v) => Number(v) !== 0))
-    .sort()
-  return months[0] || null
-}
-
-/** The non-zero amounts of a month, as a default budget. */
-export function defaultsFromMonth(amounts) {
-  const out = {}
-  for (const [id, value] of Object.entries(amounts || {})) {
-    const n = Number(value) || 0
-    if (n !== 0) out[id] = n
-  }
-  return out
-}
-
 /** True when the default budget has at least one amount. */
 export function hasDefaults(defaults) {
   return Object.values(defaults || {}).some((v) => Number(v) !== 0)
@@ -61,14 +41,23 @@ export function hasDefaults(defaults) {
 
 /**
  * Whether a month should be filled from the default budget when it's opened.
- * Only months from the current calendar month on, so past months keep what
- * was assigned; only months with no saved assignments, so a filled or edited
- * month is never touched again; never month 0.
+ * Only months with no saved assignments, so a filled or edited month is never
+ * touched again; never month 0. With a start date, every month from the start
+ * month on qualifies, the first one included. Without one, only months from
+ * the current calendar month on, so old history keeps what was assigned.
  */
-export function shouldFillFromDefaults({ month, todayMonth, monthHasRows, isMonthZero = false, defaults }) {
+export function shouldFillFromDefaults({
+  month,
+  todayMonth,
+  startMonth = null,
+  monthHasRows,
+  isMonthZero = false,
+  defaults,
+}) {
   if (!isMonthKey(month) || isMonthZero) return false
   if (monthHasRows) return false
-  if (todayMonth && month < todayMonth) return false
+  const from = startMonth && isMonthKey(startMonth) ? startMonth : todayMonth
+  if (from && month < from) return false
   return hasDefaults(defaults)
 }
 

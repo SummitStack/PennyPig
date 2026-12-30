@@ -19,8 +19,6 @@ import { budgetKey, isOpeningMonth, openingMonth } from '../lib/txnKinds'
 import {
   DEFAULT_BUDGET_KEY,
   defaultRowsFor,
-  defaultsFromMonth,
-  firstBudgetMonth,
   shouldFillFromDefaults,
   splitDefaultRows,
 } from '../lib/defaultBudget'
@@ -318,57 +316,17 @@ export const useBudgetStore = create((set, get) => ({
     return { success: true }
   },
 
-  /**
-   * Build the default budget from the first month's budget, once: the start month's
-   * assignments (or the first month with any). Skipped when a default budget
-   * is already saved, even an all-zero one, or when `exceptMonth` is itself
-   * the initial month. Returns the defaults.
-   */
-  _seedDefaults: async ({ exceptMonth = null } = {}) => {
-    if (Object.keys(get().defaultIds).length || Object.keys(get().defaults).length) return get().defaults
-    let budgetsByMonth = get().budgets
-    if (supabase) {
-      const { data, error } = await supabase.from('budgets').select('id, amount, month_year, category_id')
-      if (error) return get().defaults
-      const { defaults: saved, months } = splitDefaultRows(data)
-      if (saved.length) {
-        get()._setDefaultRows(saved)
-        return get().defaults
-      }
-      budgetsByMonth = {}
-      for (const row of months) {
-        if (!budgetsByMonth[row.month_year]) budgetsByMonth[row.month_year] = {}
-        budgetsByMonth[row.month_year][row.category_id] = Number(row.amount) || 0
-      }
-    }
-    const initial = firstBudgetMonth(budgetsByMonth, get().budgetStartMonth)
-    if (!initial || initial === exceptMonth) return get().defaults
-    const amounts = defaultsFromMonth(budgetsByMonth[initial])
-    if (!Object.keys(amounts).length) return get().defaults
-    const user = supabase ? await getActingUser() : { id: null }
-    if (!user) return get().defaults
-    const rows = defaultRowsFor({
-      defaults: amounts,
-      monthKey: DEFAULT_BUDGET_KEY,
-      userId: user.id,
-      categoryIds: get()._leafIds(),
-    })
-    await get()._saveRows(rows, { keepExisting: true })
-    return get().defaults
-  },
-
   /** Fill a month that has no assignments yet from the default budget. */
   _fillFromDefaults: async (month, monthHasRows) => {
     const key = get()._key(month)
     const base = {
       month,
       todayMonth: currentMonthKey(),
+      startMonth: get().budgetStartMonth,
       monthHasRows,
       isMonthZero: key !== month,
     }
-    // Checked before seeding too, so a past or already-budgeted month costs nothing.
-    if (!shouldFillFromDefaults({ ...base, defaults: { any: 1 } })) return
-    const defaults = await get()._seedDefaults({ exceptMonth: month })
+    const defaults = get().defaults
     if (!shouldFillFromDefaults({ ...base, defaults })) return
     const user = supabase ? await getActingUser() : { id: null }
     if (!user) return
@@ -389,10 +347,26 @@ export const useBudgetStore = create((set, get) => ({
     return Number(get().defaults[categoryId] || 0)
   },
 
-  /** Turn editing of the default budget on or off (builds it from the first month's budget first). */
+  /**
+   * Open or close the Default budget page. You set it yourself there; it's
+   * never copied from a month. Closing it starts the month on screen from the
+   * defaults when that month hasn't been budgeted yet, so the first month
+   * starts from them too.
+   */
   setEditingDefaults: async (on) => {
-    if (on) await get()._seedDefaults()
     set({ editingDefaults: Boolean(on) })
+    if (on) return
+    // Opened from the Initial budget: carry on into the first month, which
+    // starts from the defaults as it loads.
+    const start = get().budgetStartMonth
+    if (isOpeningMonth(get().currentMonth, start)) {
+      await get().loadBudgets(start)
+      return
+    }
+    const month = get().currentMonth
+    const amounts = get().budgets[get()._key(month)] || {}
+    const budgeted = Object.values(amounts).some((v) => Number(v) !== 0)
+    await get()._fillFromDefaults(month, budgeted)
   },
 
   /** Set one category's default amount. Months already started keep theirs. */
@@ -443,9 +417,9 @@ export const useBudgetStore = create((set, get) => ({
     const month = get().currentMonth
     const key = get()._key(month)
     if (key !== month) return { success: false, error: 'The Initial budget doesn’t use the default budget.' }
-    const defaults = await get()._seedDefaults({ exceptMonth: month })
+    const defaults = get().defaults
     if (!Object.values(defaults).some((v) => Number(v) !== 0)) {
-      return { success: false, error: 'No default budget yet. Use “Save as default” or “Edit defaults” first.' }
+      return { success: false, error: 'No default budget yet. Set one on the Default budget page first.' }
     }
     const user = supabase ? await getActingUser() : { id: null }
     if (!user) return { success: false, error: 'Not signed in' }
