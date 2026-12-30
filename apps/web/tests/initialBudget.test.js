@@ -7,6 +7,7 @@ import { useBudgetStore } from '../src/store/budgetStore'
 import { useTransactionStore } from '../src/store/transactionStore'
 import BudgetStartPanel from '../src/components/Budget/BudgetStartPanel'
 import BudgetAllocationTable from '../src/components/Budget/BudgetAllocationTable'
+import { BudgetViewTabs, MonthActionsMenu, monthActionIds } from '../src/components/Budget/BudgetHeaderControls'
 
 const categories = [
   { id: 'inc', name: 'Salary', type: 'income', parentId: null },
@@ -84,23 +85,41 @@ describe('Initial budget on screen', () => {
     expect(html).toContain('Initial budget')
   })
 
-  it('shows only what assigning needs: no income, defaults or auto-assign', () => {
+  it('shows only what assigning needs: no income, and only Move money in the month menu', () => {
     seed({ currentMonth: '2026-12', budgets: {} })
     const zero = renderToStaticMarkup(h(BudgetAllocationTable))
     expect(zero).not.toContain('Expected vs received')
-    expect(zero).not.toContain('Use default budget')
-    expect(zero).not.toContain('Save as default')
-    // The way to the Default budget page stays, so it can be set up right after.
-    expect(zero).toContain('open-default-budget')
-    expect(zero).not.toContain('Auto-Assign underfunded')
-    expect(zero).toContain('Move money')
     expect(zero).toContain('Carries into')
+    expect(monthActionIds(true)).toEqual(['move'])
 
     seed({ currentMonth: '2027-01', budgets: {} })
     const jan = renderToStaticMarkup(h(BudgetAllocationTable))
     expect(jan).toContain('Expected vs received')
-    expect(jan).toContain('Use default budget')
-    expect(jan).toContain('Auto-Assign underfunded')
+    expect(monthActionIds(false)).toEqual(['move', 'auto', 'use-default', 'save-default', 'copy'])
+  })
+
+  it('keeps no button row above the table; month tools sit in one menu by the month name', () => {
+    seed({ currentMonth: '2027-01', budgets: {} })
+    const table = renderToStaticMarkup(h(BudgetAllocationTable))
+    for (const label of ['Use default budget', 'Save as default', 'Copy last month', 'Auto-Assign underfunded', 'Move money']) {
+      expect(table).not.toContain(label)
+    }
+    expect(renderToStaticMarkup(h(MonthActionsMenu))).toContain('Month actions')
+  })
+
+  it('gives the month, the Initial budget and the Default budget one tab each', () => {
+    seed({ currentMonth: '2027-01', budgets: {} })
+    const tabs = renderToStaticMarkup(h(BudgetViewTabs, { onGoToMonth: () => {} }))
+    expect(tabs).toContain('budget-view-month')
+    expect(tabs).toContain('budget-view-initial')
+    expect(tabs).toContain('budget-view-default')
+    expect(tabs).toMatch(/aria-selected="true"[^>]*data-testid="budget-view-month"/)
+    seed({ currentMonth: '2026-12', budgets: {} })
+    expect(renderToStaticMarkup(h(BudgetViewTabs, { onGoToMonth: () => {} }))).toMatch(
+      /aria-selected="true"[^>]*data-testid="budget-view-initial"/
+    )
+    seed({ currentMonth: '2027-01', budgets: {}, budgetStartMonth: null })
+    expect(renderToStaticMarkup(h(BudgetViewTabs, { onGoToMonth: () => {} }))).not.toContain('budget-view-initial')
   })
 
   it('Default budget page shows only the plan, with income, and no month columns', () => {

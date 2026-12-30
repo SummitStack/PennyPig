@@ -13,6 +13,7 @@ import PaydayPlanPanel from '../components/Budget/PaydayPlan'
 import SafeToSpendCard from '../components/Insights/SafeToSpendCard'
 import StartingBalancesPanel from '../components/Budget/StartingBalancesPanel'
 import DefaultBudgetPanel, { useDefaultTotals } from '../components/Budget/DefaultBudgetPanel'
+import { BudgetViewTabs, MonthActionsMenu } from '../components/Budget/BudgetHeaderControls'
 import { INITIAL_BUDGET, openingMonth } from '../lib/txnKinds'
 import Icon from '../components/ui/Icon'
 import Amount from '../components/ui/Amount'
@@ -103,6 +104,7 @@ export default function BudgetsPage() {
               Default budget
             </h1>
             <p className="text-label-md text-on-surface-variant">Your plan for a normal month</p>
+            <BudgetViewTabs onGoToMonth={goToMonth} />
           </div>
         ) : (
         <div>
@@ -127,12 +129,14 @@ export default function BudgetsPage() {
             >
               <Icon name="chevron_right" className="text-[22px]" />
             </button>
+            <MonthActionsMenu />
           </div>
           {isMonthZero && (
             <p className="text-center text-label-md text-on-surface-variant" data-testid="initial-budget-subtitle">
               Before {formatMonthLabel(startMonth)}
             </p>
           )}
+          <BudgetViewTabs onGoToMonth={goToMonth} />
         </div>
         )}
 

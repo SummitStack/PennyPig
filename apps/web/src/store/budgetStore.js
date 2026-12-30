@@ -70,6 +70,10 @@ export const useBudgetStore = create((set, get) => ({
   editingDefaults: false,
   // month -> true when that month was just filled from the default budget.
   filledFromDefaults: {},
+  // Short message under the budget table (set by the table or the month actions menu).
+  budgetFlash: null,
+  // Bumped by the month actions menu to open Move money in the table.
+  moveMoneyRequest: 0,
   targets: {}, // categoryId -> target
   expandedGroups: {},
   loading: false,
